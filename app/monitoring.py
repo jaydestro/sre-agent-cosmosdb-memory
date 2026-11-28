@@ -21,6 +21,7 @@ class Monitor:
         self.governance, self.investigator, self.memory = governance, investigator, memory
         self._stop = asyncio.Event()
         self._lock = asyncio.Lock()
+        self._triage_task = None
         self.principal = Principal(
             "payments-monitor",
             frozenset({"operator"}),
@@ -35,24 +36,44 @@ class Monitor:
             results = await asyncio.to_thread(self.governance.execute_pending)
             await self._record_memory()
             control = await asyncio.to_thread(self.governance.control)
-            if control["mode"] != "autonomous" or control.get("suspended"):
-                return {"status": control["mode"], "results": results}
             snapshot = await asyncio.to_thread(self.governance.simulation.snapshot)
+            severity = self.severity(snapshot)
+            await asyncio.to_thread(self._observe, snapshot, control, severity)
             investigation_control_version = control["version"]
             investigation_policy_digest = content_digest(control["policy"])
-            if snapshot["healthy"]:
+            if severity is None:
                 return {"status": "healthy", "results": results}
-            key = f"{self.settings.scope_id}:{snapshot['version']}:{snapshot['root_cause']}"
+            condition = snapshot["root_cause"] if not snapshot["healthy"] else "queue_degraded"
+            key = f"{self.settings.scope_id}:{snapshot['version']}:{condition}"
             incident_id = "incident:" + hashlib.sha256(key.encode()).hexdigest()[:32]
             incident = await asyncio.to_thread(self.repo.read, incident_id)
+            case_detected_needed = not incident or not incident.get("monitor_case")
             lease = (
                 utcnow() + timedelta(seconds=self.settings.agent_timeout_seconds + 5)
             ).isoformat()
             lease_token = uuid4().hex
             if incident:
-                if (
-                    incident["status"] != "investigating"
-                    or parse_time(incident["lease_expires_at"]) > utcnow()
+                if incident.get("triage_attempts", 0) >= 1:
+                    if (
+                        incident["status"] == "investigating"
+                        and parse_time(incident["lease_expires_at"]) <= utcnow()
+                    ):
+                        await asyncio.to_thread(
+                            self._incident_error,
+                            incident_id,
+                            "Triage lease expired",
+                            incident.get("lease_token"),
+                        )
+                        incident = await asyncio.to_thread(self.repo.read, incident_id)
+                    await asyncio.to_thread(self._case_observation, incident)
+                    return {
+                        "status": incident["status"],
+                        "incident_id": incident_id,
+                        "results": results,
+                    }
+                if incident["status"] not in {"investigating", "waiting_triage"} or (
+                    incident["status"] == "investigating"
+                    and parse_time(incident["lease_expires_at"]) > utcnow()
                 ):
                     return {
                         "status": incident["status"],
@@ -65,6 +86,12 @@ class Monitor:
                     lease_expires_at=lease,
                     lease_token=lease_token,
                     recovered_at=timestamp(),
+                    status="investigating",
+                    triage_attempts=1,
+                    triage_status="in_progress",
+                    monitor_case=True,
+                    category="observer_open",
+                    severity=severity,
                 )
             else:
                 incident = self.governance.document(
@@ -73,17 +100,42 @@ class Monitor:
                     version=1,
                     status="investigating",
                     target_version=snapshot["version"],
-                    root_cause=snapshot["root_cause"],
+                    root_cause=condition,
                     thread_id=incident_id,
                     created_at=timestamp(),
                     lease_expires_at=lease,
                     lease_token=lease_token,
+                    monitor_case=True,
+                    category="observer_open",
+                    severity=severity,
+                    metrics=snapshot["metrics"],
+                    sampled_requests=snapshot["synthetic"]["sampled_requests"],
+                    triage_attempts=1,
+                    triage_status="in_progress",
                 )
                 claim = ("create", (incident,))
             try:
-                await asyncio.to_thread(self.repo.batch, [guard(control), guard(snapshot), claim])
+                operations = [guard(snapshot), claim]
+                if case_detected_needed:
+                    operations.append(
+                        (
+                            "create",
+                            (
+                                self.governance._audit(
+                                    f"{incident_id}:case_detected",
+                                    "case_detected",
+                                    incident_id=incident_id,
+                                    severity=severity,
+                                    target_version=snapshot["version"],
+                                    root_cause=condition,
+                                ),
+                            ),
+                        )
+                    )
+                await asyncio.to_thread(self.repo.batch, operations)
             except Conflict:
                 return {"status": "deduplicated", "incident_id": incident_id, "results": results}
+            await asyncio.to_thread(self._case_observation, incident_id)
             try:
                 if not self.settings.allow_azure_use:
                     raise Unavailable("Azure investigation disabled; model fallback prohibited")
@@ -108,13 +160,34 @@ class Monitor:
                 ):
                     raise Conflict("Investigation lease was superseded")
                 control = await asyncio.to_thread(self.governance.control)
+                escalation = analysis.get("escalation")
                 if (
-                    control["mode"] != "autonomous"
-                    or control.get("suspended")
-                    or control["version"] != investigation_control_version
-                    or content_digest(control["policy"]) != investigation_policy_digest
+                    isinstance(escalation, dict)
+                    and escalation.get("executable") is False
+                    and escalation.get("status") == "requires_human_review"
+                    and escalation.get("diagnostic_verified") is True
+                    and escalation.get("target_version") == snapshot["version"]
                 ):
-                    raise Conflict("Autonomous mode was stopped during investigation")
+                    fresh = await asyncio.to_thread(self.governance.simulation.snapshot)
+                    if (
+                        fresh["version"] != snapshot["version"]
+                        or escalation.get("telemetry") != fresh["metrics"]
+                    ):
+                        raise Conflict("Target changed during human-review escalation")
+                    await asyncio.to_thread(
+                        self._finish_triage,
+                        incident_id,
+                        lease_token,
+                        {"status": "escalated", "summary": analysis.get("summary")},
+                        fresh,
+                    )
+                    await asyncio.to_thread(self._case_observation, incident_id)
+                    return {
+                        "status": "escalated",
+                        "incident_id": incident_id,
+                        "reason": escalation["reason"],
+                        "results": results,
+                    }
                 suggested = analysis.get("proposal")
                 if (
                     analysis.get("current_proof") is not True
@@ -140,7 +213,37 @@ class Monitor:
                     )
                 ):
                     raise Conflict("Investigator diagnostic proof or target binding changed")
+                if (
+                    control["version"] != investigation_control_version
+                    or content_digest(control["policy"]) != investigation_policy_digest
+                ):
+                    raise Conflict("Remediation control generation changed during triage")
+                if control["mode"] != "autonomous" or control.get("suspended"):
+                    await asyncio.to_thread(
+                        self._finish_triage,
+                        incident_id,
+                        lease_token,
+                        {
+                            "status": "awaiting_approval",
+                            "summary": analysis.get("summary"),
+                            "proposal_id": proposal["id"],
+                        },
+                        fresh,
+                    )
+                    await asyncio.to_thread(self._case_observation, incident_id)
+                    return {
+                        "status": "awaiting_approval",
+                        "incident_id": incident_id,
+                        "results": results,
+                    }
                 decision = await asyncio.to_thread(self.governance.authorize_policy, proposal["id"])
+                await asyncio.to_thread(
+                    self._finish_triage,
+                    incident_id,
+                    lease_token,
+                    {"summary": analysis.get("summary"), "proposal_id": proposal["id"]},
+                )
+                await asyncio.to_thread(self._case_observation, incident_id)
                 return {
                     "status": decision["status"],
                     "incident_id": incident_id,
@@ -153,8 +256,13 @@ class Monitor:
                 raise
             except Exception as exc:
                 await asyncio.to_thread(
-                    self._incident_error, incident_id, type(exc).__name__, lease_token
+                    self._incident_error,
+                    incident_id,
+                    type(exc).__name__,
+                    lease_token,
+                    count_model_failure=not isinstance(exc, Conflict),
                 )
+                await asyncio.to_thread(self._case_observation, incident_id)
                 return {
                     "status": "escalated",
                     "incident_id": incident_id,
@@ -162,37 +270,260 @@ class Monitor:
                     "results": results,
                 }
 
-    def _incident_error(self, incident_id, error, lease_token=None):
+    def _finish_triage(self, incident_id, lease_token, values, target=None):
+        for attempt in range(2):
+            incident = self.governance._read(incident_id, "incident")
+            if incident.get("lease_token") != lease_token:
+                raise Conflict("Investigation lease was superseded")
+            if incident["status"] in {"recovered_observed", "verified"}:
+                return
+            operations = []
+            if target is not None:
+                fresh = self.governance.simulation.snapshot()
+                if any(fresh[key] != target[key] for key in (*TARGET_FIELDS, "metrics")):
+                    raise Conflict("Target changed while completing triage")
+                operations.append(guard(fresh))
+            operations.append(
+                replacement(incident, **values, triage_status="completed", updated_at=timestamp())
+            )
+            try:
+                self.repo.batch(operations)
+                return
+            except Conflict:
+                if attempt:
+                    raise
+
+    def _incident_error(self, incident_id, error, lease_token=None, *, count_model_failure=True):
         incident = self.governance._read(incident_id, "incident")
+        if incident["status"] in {"recovered_observed", "verified"}:
+            return
         if lease_token is not None and incident.get("lease_token") != lease_token:
             return
-        control = self.governance._persist_control()
-        failures = control.get("model_failures", 0) + 1
-        try:
-            self.repo.batch(
-                [
-                    replacement(incident, status="escalated", error=error, updated_at=timestamp()),
-                    replacement(
-                        control,
-                        model_failures=failures,
-                        suspended=control.get("suspended", False) or failures >= 3,
+        event = "investigation_failed" if count_model_failure else "triage_conflicted"
+        values = {
+            "status": "escalated",
+            "error": error,
+            "updated_at": timestamp(),
+            "triage_status": (
+                "unavailable"
+                if error == "Unavailable"
+                else "failed"
+                if count_model_failure
+                else "completed"
+            ),
+        }
+        if not count_model_failure and not incident.get("escalation"):
+            values["escalation"] = {
+                "status": "requires_human_review",
+                "reason": "A concurrent state or control update invalidated automatic remediation.",
+                "rule": "current_state_and_lease_binding",
+                "action_risk": "blocked",
+                "executable": False,
+                "blocked_operations": [],
+            }
+        operations = [
+            replacement(incident, **values),
+            (
+                "create",
+                (
+                    self.governance._audit(
+                        f"{incident_id}:{event}",
+                        event,
+                        incident_id=incident_id,
+                        error=error,
+                        model_failure=count_model_failure,
                     ),
-                    (
-                        "create",
-                        (
-                            self.governance._audit(
-                                f"{incident_id}:investigation_failed",
-                                "investigation_failed",
-                                incident_id=incident_id,
-                                error=error,
-                            ),
-                        ),
-                    ),
-                ]
+                ),
+            ),
+        ]
+        if count_model_failure:
+            control = self.governance._persist_control()
+            failures = control.get("model_failures", 0) + 1
+            operations.append(
+                replacement(
+                    control,
+                    model_failures=failures,
+                    suspended=control.get("suspended", False) or failures >= 3,
+                )
             )
+        try:
+            self.repo.batch(operations)
         except Conflict:
             # The incident's winner is authoritative; never overwrite its newer state.
             return
+
+    @staticmethod
+    def severity(snapshot):
+        if snapshot["error_rate"] >= 1:
+            return "SEV1"
+        if snapshot["error_rate"] > 0:
+            return "SEV2"
+        if snapshot["latency_ms"] > 500 or snapshot["synthetic"]["queue"]["backlog_events"] > 0:
+            return "SEV3"
+        return None
+
+    def _observe(self, snapshot, control, severity):
+        identifier = f"observation:{self.settings.service_id}"
+        current = self.repo.read(identifier)
+        phase = "remediating" if control.get("inflight") else "observing"
+        if control.get("inflight"):
+            outbox = self.repo.read(f"outbox:{control['inflight']}")
+            if outbox and outbox.get("status") == "verifying":
+                self.governance._scope(outbox)
+                phase = "verifying"
+        observation = self.governance.document(
+            "service_observation",
+            identifier,
+            simulated=True,
+            last_observed_at=snapshot["observed_at"],
+            version=snapshot["version"],
+            healthy=severity is None,
+            severity=severity,
+            root_cause=snapshot["root_cause"],
+            phase=phase,
+            incident_id=None,
+            triage_status="not_started",
+            sampled_requests=snapshot["synthetic"]["sampled_requests"],
+            scaled_requests_per_day=snapshot["demand"] * 86400,
+            volume_is_scaled=True,
+            traffic_scaling="hypothetical demand rate x 86400; not measured throughput",
+        )
+        if current:
+            self.governance._scope(current)
+        operations = [
+            replacement(current, **observation) if current else ("create", (observation,)),
+        ]
+        if severity is None:
+            for incident in self.repo.query(
+                "incident",
+                filters={"service_id": self.settings.service_id, "category": "observer_open"},
+                limit=20,
+            ):
+                if incident.get("monitor_case") is True and incident["status"] == "verified":
+                    if len(operations) == 1:
+                        operations.append(guard(snapshot))
+                    operations.append(replacement(incident, category="observer_recovered"))
+                    continue
+                if incident.get("monitor_case") is True and incident["status"] not in {
+                    "recovered_observed",
+                    "verified",
+                }:
+                    if len(operations) == 1:
+                        operations.append(guard(snapshot))
+                    operations += [
+                        replacement(
+                            incident,
+                            status="recovered_observed",
+                            category="observer_recovered",
+                            resolved_at=snapshot["observed_at"],
+                            health_verification={
+                                "healthy": True,
+                                "metrics": snapshot["metrics"],
+                                "target_version": snapshot["version"],
+                                "observed_at": snapshot["observed_at"],
+                                "sampled_requests": snapshot["synthetic"]["sampled_requests"],
+                                "source": "executed_synthetic_pipeline",
+                            },
+                        ),
+                        (
+                            "create",
+                            (
+                                self.governance._audit(
+                                    f"{incident['id']}:health_recovered:{snapshot['version']}",
+                                    "case_health_recovered",
+                                    incident_id=incident["id"],
+                                    target_version=snapshot["version"],
+                                    verified=True,
+                                ),
+                            ),
+                        ),
+                    ]
+        self.repo.batch(operations)
+
+    def _case_observation(self, incident):
+        if isinstance(incident, str):
+            incident = self.governance._read(incident, "incident")
+        observation = self.repo.read(f"observation:{self.settings.service_id}")
+        if observation["healthy"] or incident.get("target_version") != observation["version"]:
+            return
+        phase = {
+            "investigating": "triaging",
+            "waiting_triage": "observing",
+            "awaiting_approval": "awaiting_approval",
+            "queued": "remediating",
+            "executing": "remediating",
+            "verifying": "verifying",
+        }.get(incident["status"], "needs_human_review")
+        if incident.get("proposal_id") and phase == "remediating":
+            outbox = self.repo.read(f"outbox:{incident['proposal_id']}")
+            if outbox and outbox.get("status") == "verifying":
+                self.governance._scope(outbox)
+                phase = "verifying"
+        self.repo.batch(
+            [
+                replacement(
+                    observation,
+                    phase=phase,
+                    incident_id=incident["id"],
+                    triage_status=incident.get("triage_status", "not_started"),
+                )
+            ]
+        )
+
+    async def observe_once(self):
+        """Observe and open durable cases even while the sole triage task is waiting."""
+        snapshot = await asyncio.to_thread(self.governance.simulation.snapshot)
+        control = await asyncio.to_thread(self.governance.control)
+        severity = self.severity(snapshot)
+        await asyncio.to_thread(self._observe, snapshot, control, severity)
+        if severity is None:
+            return
+        condition = snapshot["root_cause"] if not snapshot["healthy"] else "queue_degraded"
+        key = f"{self.settings.scope_id}:{snapshot['version']}:{condition}"
+        incident_id = "incident:" + hashlib.sha256(key.encode()).hexdigest()[:32]
+        incident = await asyncio.to_thread(self.repo.read, incident_id)
+        if not incident:
+            incident = self.governance.document(
+                "incident",
+                incident_id,
+                version=1,
+                status="waiting_triage",
+                monitor_case=True,
+                category="observer_open",
+                severity=severity,
+                root_cause=condition,
+                target_version=snapshot["version"],
+                thread_id=incident_id,
+                created_at=snapshot["observed_at"],
+                metrics=snapshot["metrics"],
+                sampled_requests=snapshot["synthetic"]["sampled_requests"],
+                triage_attempts=0,
+                triage_status="not_started",
+            )
+            try:
+                await asyncio.to_thread(
+                    self.repo.batch,
+                    [
+                        guard(snapshot),
+                        ("create", (incident,)),
+                        (
+                            "create",
+                            (
+                                self.governance._audit(
+                                    f"{incident_id}:case_detected",
+                                    "case_detected",
+                                    incident_id=incident_id,
+                                    severity=severity,
+                                    target_version=snapshot["version"],
+                                    root_cause=condition,
+                                ),
+                            ),
+                        ),
+                    ],
+                )
+            except Conflict:
+                return
+        await asyncio.to_thread(self._case_observation, incident_id)
 
     async def _record_memory(self):
         if self.memory is None:
@@ -244,30 +575,44 @@ class Monitor:
 
     async def run(self):
         self._stop.clear()
-        while not self._stop.is_set():
-            try:
-                await self.run_once()
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
+        try:
+            while not self._stop.is_set():
                 try:
-                    await asyncio.to_thread(
-                        self.repo.create,
-                        self.governance._audit(
-                            f"monitor:{timestamp()}", "monitor_error", error=type(exc).__name__
-                        ),
+                    if self._triage_task is not None and self._triage_task.done():
+                        completed, self._triage_task = self._triage_task, None
+                        completed.result()
+                    await self.observe_once()
+                    if self._triage_task is None:
+                        self._triage_task = asyncio.create_task(
+                            self.run_once(), name="bounded-case-triage"
+                        )
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    try:
+                        await asyncio.to_thread(
+                            self.repo.create,
+                            self.governance._audit(
+                                f"monitor:{timestamp()}", "monitor_error", error=type(exc).__name__
+                            ),
+                        )
+                    except Exception as audit_error:
+                        LOG.warning(
+                            "Monitor error audit could not be persisted (%s); "
+                            "retrying next iteration.",
+                            type(audit_error).__name__,
+                        )
+                try:
+                    await asyncio.wait_for(
+                        self._stop.wait(), timeout=self.settings.monitor_interval_seconds
                     )
-                except Exception as audit_error:
-                    LOG.warning(
-                        "Monitor error audit could not be persisted (%s); retrying next iteration.",
-                        type(audit_error).__name__,
-                    )
-            try:
-                await asyncio.wait_for(
-                    self._stop.wait(), timeout=self.settings.monitor_interval_seconds
-                )
-            except asyncio.TimeoutError:
-                pass
+                except asyncio.TimeoutError:
+                    pass
+        finally:
+            if self._triage_task is not None:
+                self._triage_task.cancel()
+                await asyncio.gather(self._triage_task, return_exceptions=True)
+                self._triage_task = None
 
     def stop(self):
         self._stop.set()

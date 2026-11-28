@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How Incident Memory is built · Architecture guide</title>
+  <link rel="stylesheet" href="architecture.css">
+</head>
+<body>
+  <a class="skip-link" href="#linear-flow">Skip diagram to the text flow</a>
+  <header><a href="/">IM · Return to SRE workspace</a><span>Architecture guide · read-only learning</span></header>
+  <main>
+    <h1>How Incident Memory is actually built</h1>
+    <p>A synthetic distributed storefront, one continuous observer, real Azure evidence and reasoning,
+      and a strictly gated path from verified recovery to later recall.</p>
+    <div class="notice">
+      <strong>Educational implementation, not a production certification.</strong>
+      The services, pods, nodes, queue, network and firewall are functional Python objects in one process,
+      not a deployed cluster. Cosmos DB, private Blob access, Microsoft Embedding 1, Foundry and native
+      Agent Memory Toolkit calls are real when explicitly configured. Memory is knowledge, never authority.
+    </div>
+    <p>Click or Tab to a diagram node and press Enter to jump to its implementation.
+      The same information is available in the text flow and sections below.
+      This packaged page needs no JavaScript or CDN; its content and sibling stylesheet work offline.
+      Repository and official documentation links require a network connection.</p>
+    <div class="map-layout" id="map">
+      <figure class="diagram-panel">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 1530" role="group" aria-labelledby="diagram-title diagram-desc">
+          <title id="diagram-title">Clickable Incident Memory implementation flow</title>
+          <desc id="diagram-desc">Entry points share FastAPI. The Python workload is observed without a browser.
+            Fresh diagnostics and historical ME1 evidence feed bounded reasoning. Scoped deterministic governance
+            permits the default pool correction only with fresh proof. A worker independently checks the applied
+            version and health before durable verified recovery enters native text memory. Trusted recall feeds a
+            later investigation, not permissions. A dashed policy branch leads to human help; storage supports all stages.
+            Every node links to the equivalent text section.</desc>
+          <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path class="arrowhead" d="M 0 0 L 10 5 L 0 10 Z"/>
+          </marker></defs>
+          <path class="connector" d="M180 86V112 M180 196V222 M180 306V332 M180 416V442 M180 526V552 M180 636V662 M180 746V772 M180 856V882 M180 966V992 M180 1076V1102"/>
+          <path class="connector branch" d="M340 1146H352V594H342"/>
+          <path class="connector branch" d="M20 704H8V1256H18"/>
+          <a href="#entry" tabindex="0" aria-label="Entry points: shared FastAPI boundary">
+            <title>Web, CLI and optional fixed-identity Copilot bridge</title>
+            <rect x="20" y="2" width="320" height="84" rx="8"/>
+            <text x="180" y="29">1 · Web / CLI / optional MCP</text>
+            <text class="small" x="180" y="52">Same FastAPI + server identity</text>
+            <text class="small" x="180" y="72">Real local HTTP / optional stdio</text>
+          </a>
+          <a href="#workload" tabindex="0" aria-label="Synthetic storefront and logical infrastructure">
+            <title>How the single-process synthetic storefront executes requests</title>
+            <rect x="20" y="112" width="320" height="84" rx="8"/>
+            <text x="180" y="139">2 · Functional Python storefront</text>
+            <text class="small" x="180" y="162">Services · pods · nodes · network</text>
+            <text class="small" x="180" y="182">Simulated infrastructure, actual code</text>
+          </a>
+          <a href="#observer" tabindex="0" aria-label="Continuous observer and durable cases">
+            <title>Browser-independent observation and one bounded triage task</title>
+            <rect x="20" y="222" width="320" height="84" rx="8"/>
+            <text x="180" y="249">3 · Observe → durable case</text>
+            <text class="small" x="180" y="272">One observer / one triage task</text>
+            <text class="small" x="180" y="292">Observation continues while paused</text>
+          </a>
+          <a href="#diagnostics" tabindex="0" aria-label="Fresh diagnostics, not historical knowledge">
+            <title>Current configuration, backend capacity, metrics and health</title>
+            <rect x="20" y="332" width="320" height="84" rx="8"/>
+            <text x="180" y="359">4 · Fresh read-only diagnostics</text>
+            <text class="small" x="180" y="382">Version + timestamp + current proof</text>
+            <text class="small" x="180" y="402">Simulated target; real tool execution</text>
+          </a>
+          <a class="real" href="#evidence" tabindex="0" aria-label="Historical ME1 evidence and private images">
+            <title>Real Microsoft Embedding 1 evidence space, separate from native memory</title>
+            <rect x="20" y="442" width="320" height="84" rx="8"/>
+            <text x="180" y="469">5 · ME1 historical evidence</text>
+            <text class="small" x="180" y="492">Text / query / private Blob images</text>
+            <text class="small" x="180" y="512">1536 vectors → Cosmos evidence</text>
+          </a>
+          <a class="real" href="#reasoning" tabindex="0" aria-label="Bounded Foundry reasoning with a fixed SRE role">
+            <title>Agent Framework compares fresh tools with historical references</title>
+            <rect x="20" y="552" width="320" height="84" rx="8"/>
+            <text x="180" y="579">6 · Bounded Foundry reasoning</text>
+            <text class="small" x="180" y="602">Fixed SRE role / registered questions</text>
+            <text class="small" x="180" y="622">Real model; suggestion ≠ approval</text>
+          </a>
+          <a class="boundary" href="#governance" tabindex="0" aria-label="Deterministic policy and exact approval boundary">
+            <title>Fresh proof, digest, versions, expiry, ETag and budgets gate execution</title>
+            <rect x="20" y="662" width="320" height="84" rx="8"/>
+            <text x="180" y="689">7 · Deterministic governance</text>
+            <text class="small" x="180" y="712">Exact authorization / fail closed</text>
+            <text class="small" x="180" y="732">Blocked → human help (dashed branch)</text>
+          </a>
+          <a class="boundary" href="#execution" tabindex="0" aria-label="Authorized bounded pool correction">
+            <title>Default scoped path: synthetic payments pool from 50 to 100</title>
+            <rect x="20" y="772" width="320" height="84" rx="8"/>
+            <text x="180" y="799">8 · Worker: pool 50 → 100</text>
+            <text class="small" x="180" y="822">Consume authorization atomically</text>
+            <text class="small" x="180" y="842">Synthetic state, not Azure resizing</text>
+          </a>
+          <a class="boundary" href="#verification" tabindex="0" aria-label="Independent health check and durable verified resolution">
+            <title>Applied target version plus fresh health is required before learning</title>
+            <rect x="20" y="882" width="320" height="84" rx="8"/>
+            <text x="180" y="909">9 · Verify → durable resolution</text>
+            <text class="small" x="180" y="932">Applied + correct version + healthy</text>
+            <text class="small" x="180" y="952">Failed / merely observed ≠ learned</text>
+          </a>
+          <a class="real" href="#native-memory" tabindex="0" aria-label="Separate Foundry text embeddings and native extraction">
+            <title>Native facts, episodes and procedures with hash and vector readback receipts</title>
+            <rect x="20" y="992" width="320" height="84" rx="8"/>
+            <text x="180" y="1019">10 · Native extraction + receipts</text>
+            <text class="small" x="180" y="1042">Separate Foundry text vector space</text>
+            <text class="small" x="180" y="1062">Facts / episodes / procedures</text>
+          </a>
+          <a class="real" href="#recall" tabindex="0" aria-label="Bounded trusted historical recall for a later investigation">
+            <title>Receipt-gated recall loops back to reasoning, never to authorization</title>
+            <rect x="20" y="1102" width="320" height="84" rx="8"/>
+            <text x="180" y="1129">11 · Later bounded native recall</text>
+            <text class="small" x="180" y="1152">Recheck provenance + fresh tools</text>
+            <text class="small" x="180" y="1172">Dashed return to reasoning, not policy</text>
+          </a>
+          <a class="human" href="#human-help" tabindex="0" aria-label="Human help and review-only plans">
+            <title>Durable in-app escalation inbox; context cannot expand permissions</title>
+            <rect x="20" y="1214" width="320" height="84" rx="8"/>
+            <text x="180" y="1241">Branch · Human help / review only</text>
+            <text class="small" x="180" y="1264">Unsupported, destructive, missing proof</text>
+            <text class="small" x="180" y="1284">In-app inbox, not Teams or email</text>
+          </a>
+          <a class="real" href="#storage" tabindex="0" aria-label="Storage map supporting every stage">
+            <title>Operational scope partition, evidence scope partition, separate native HPK containers</title>
+            <rect x="20" y="1340" width="320" height="108" rx="8"/>
+            <text x="180" y="1367">Storage · Supports every stage</text>
+            <text class="small" x="180" y="1390">ops /scope_id · evidence /scope_id</text>
+            <text class="small" x="180" y="1412">Native HPK /user_id, /thread_id</text>
+            <text class="small" x="180" y="1434">Turns + summaries + counter</text>
+          </a>
+          <text class="small" x="180" y="1485">No branch grants memory authority.</text>
+          <text class="small" x="180" y="1507">Read full implementation below.</text>
+        </svg>
+        <figcaption class="legend">Blue: local execution. Green: real Azure SDK paths.
+          Amber: authorization/verification boundary. Red: human branch.
+          Containers are transparent; colors are supplemental, not the only labels.</figcaption>
+      </figure>
+      <div id="linear-flow" tabindex="-1">
+        <h2>Text alternative: follow one incident</h2>
+        <ol>
+          <li><a href="#entry">Web, CLI and optional Copilot MCP</a> use the same scoped FastAPI API.</li>
+          <li><a href="#workload">Python storefront requests</a> traverse logical services and infrastructure.</li>
+          <li><a href="#observer">The server observer</a> persists observations and cases without a browser,
+            with at most one bounded triage task.</li>
+          <li><a href="#diagnostics">Fresh diagnostics</a> establish current version, configuration,
+            capacity, metrics and health.</li>
+          <li><a href="#evidence">Historical ME1 text and image evidence</a> adds relevant references,
+            not fresh telemetry.</li>
+          <li><a href="#reasoning">The fixed SRE agent</a> compares these inputs and may suggest a bounded correction.</li>
+          <li><a href="#governance">Deterministic governance</a> checks exact authorization and fresh proof.
+            Blocked or unsupported work goes to <a href="#human-help">human help</a>.</li>
+          <li><a href="#execution">The worker</a> applies only the authorized default pool 50 → 100 correction.</li>
+          <li><a href="#verification">Independent worker verification</a> persists a verified resolution
+            only if the intended change is applied at the expected version and health is restored.</li>
+          <li><a href="#native-memory">Native memory processing</a> extracts knowledge using a separate
+            Foundry text embedding space; typed records, content hashes, vectors and readback must match.</li>
+          <li><a href="#recall">Later bounded recall</a> uses only trusted historical references and
+            rechecks fresh tools. It cannot authorize another action.</li>
+        </ol>
+        <h3>Three data paths, not one vector bucket</h3>
+        <p><a href="#storage">Operational state</a> drives execution. ME1 evidence retrieves historical
+          documents/images. Native text memory retains verified lessons. Equal vector dimensions do
+          not make their embedding spaces interchangeable.</p>
+        <h3>What is not a running capability?</h3>
+        <p>A general knowledge-base MCP server and its autostart are proposals, not implemented runtime
+          features. Azure MCP, Microsoft Learn MCP and Cosmos Agent Kit are development-time aids,
+          not nodes in this running SRE pipeline.</p>
+        <p><a href="#official-docs">Official SDK and platform reference index</a></p>
+      </div>
+    </div>
+    <section id="entry" aria-labelledby="entry-title">
+      <h2 id="entry-title" tabindex="-1">1 · Entry points share one authority boundary</h2>
+      <dl><dt>Purpose / real or simulated</dt><dd>Real local web and CLI clients call FastAPI;
+        an optional stdio MCP companion forwards to the same backend with fixed <code>copilot</code> agent identity.</dd>
+        <dt>Inputs → outputs</dt><dd>Registered question, optional incident reference and memory preference →
+          scoped JSON snapshots, investigation result or safe proposal. The bridge has exactly five tools:
+          <code>status</code>, <code>incidents</code>, <code>memories</code>, <code>sandbox_probe</code>,
+          <code>investigate</code>. Investigation can create cases/proposals; it is not an execution tool.</dd>
+        <dt>Security boundary</dt><dd>Server-owned identity, role/scope authorization and mutation origin checks.
+          The bridge exposes no approval, reset, context-write or code executor. Reading source in Copilot
+          is separate from runtime SRE investigation.</dd></dl>
+      <p class="sources">Source:
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/main.py">main.create_app</a> ·
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/security.py">security.get_principal / authorize / validate_origin</a> ·
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/cli.py">cli.execute / chat</a> ·
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/copilot.py">copilot.create_server</a>.
+        Reference: <a href="https://github.com/modelcontextprotocol/python-sdk">official MCP Python SDK</a>.</p>
+    </section>
+    <section id="workload" aria-labelledby="workload-title">
+      <h2 id="workload-title" tabindex="-1">2 · The storefront is executable synthetic software</h2>
+      <dl><dt>Purpose / real or simulated</dt><dd>Exercise real Python failure and recovery paths, not just
+        change a status label. Frontend → gateway → checkout → inventory/payments → database;
+        queue processing and logical firewall/network rules affect outcomes. Pods and nodes are logical resources.</dd>
+        <dt>Inputs → outputs</dt><dd>Persisted configuration, demand, capacity, rollout and firewall state →
+          request traces, sampled successes/failures, metrics, topology and versioned health snapshots.
+          The local storefront HTTP route can return 200, 500 or 503 from this pipeline.</dd>
+        <dt>Security boundary</dt><dd>No real Kubernetes cluster, service deployment or Azure infrastructure
+          mutation. Explicit development bootstrap/injection is separate from the SRE correction path.</dd></dl>
+      <p class="sources">Source:
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/simulation.py">SyntheticRuntime.request / workload; Simulation.snapshot / request</a> ·
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/main.py">sandbox_storefront</a>.
+        Persistence reference: <a href="https://learn.microsoft.com/python/api/overview/azure/cosmos-readme">Azure Cosmos DB Python SDK</a>
+        (the simulator itself is application code, not an Azure SDK).</p>
+    </section>
+    <section id="observer" aria-labelledby="observer-title">
+      <h2 id="observer-title" tabindex="-1">3 · Observation outlives a browser tab</h2>
+      <dl><dt>Purpose / real or simulated</dt><dd>A FastAPI lifespan-managed server observer samples the
+        synthetic workload continuously; durable state is stored through real Cosmos calls when configured.</dd>
+        <dt>Inputs → outputs</dt><dd>Versioned snapshot and control state → observer state, severity,
+          scoped durable incident with target version and triage status, audit events.
+          At most one <code>bounded-case-triage</code> task runs while observation continues.</dd>
+        <dt>Security boundary</dt><dd>Paused mode stops authorized actions, not observation or case detection;
+          it does not undo completed changes. Refreshing the dashboard does not execute a worker tick.
+          Bounded retries and durable leases prevent unlimited case work.</dd></dl>
+      <p class="sources">Source:
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/monitoring.py">Monitor.run / observe_once / run_once</a> ·
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/main.py">create_app lifespan</a>.
+        Reference: <a href="https://learn.microsoft.com/azure/cosmos-db/transactional-batch">Cosmos transactional batch</a>.</p>
+    </section>
+    <section id="diagnostics" aria-labelledby="diagnostics-title">
+      <h2 id="diagnostics-title" tabindex="-1">4 · Fresh tools prove the current condition</h2>
+      <dl><dt>Purpose / real or simulated</dt><dd>Read-only application tools execute against the current
+        Python target; they are not production telemetry connectors.</dd>
+        <dt>Inputs → outputs</dt><dd>Authorized scope + incident → health, logs, metrics, config, backend,
+          deployment and history observations. A pool proposal needs current config/backend/metrics/health,
+          matching target version and timestamp; contradictory rollout/config or insufficient capacity blocks it.</dd>
+        <dt>Security boundary</dt><dd>Tools are allowlisted and bounded. Historical artifacts, human notes
+          and recalled procedures cannot substitute for fresh diagnostic proof.</dd></dl>
+      <p class="sources">Source:
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/tools.py">DiagnosticTools.native_functions / verified_pool_proposal / current_observations_match</a> ·
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/policy.py">validate_diagnostic_proof</a>.
+        Reference: <a href="https://learn.microsoft.com/agent-framework/integrations/by-component/model-providers/microsoft-foundry">Agent Framework Foundry tool integration</a>.</p>
+    </section>
+    <section id="evidence" aria-labelledby="evidence-title">
+      <h2 id="evidence-title" tabindex="-1">5 · ME1 evidence is historical, multimodal and scoped</h2>
+      <dl><dt>Purpose / real or simulated</dt><dd>Real <code>azure.data.ai.InferenceClient</code> calls
+        Microsoft Embedding 1 for text, query and private-image evidence. Images live in private Blob storage.</dd>
+        <dt>Inputs → outputs</dt><dd>Text passage, query, or image Blob reference → validated 1536-float
+          vector; scoped Cosmos evidence records carry artifact identity/content metadata and embeddings.
+          Query vector similarity retrieves historical hits; authorized image bytes can also inform reasoning.</dd>
+        <dt>Security boundary</dt><dd>Image embedding uses a short-lived read-only HTTPS user-delegation SAS,
+          not a public container. Scope-filtered retrieval and authenticated image access do not expose Blob credentials.
+          ME1 vectors never enter the native text-memory vector space.</dd></dl>
+      <p class="sources">Source:
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/embeddings.py">Embeddings._embed / embed_text / embed_image</a> ·
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/evidence.py">EvidenceService.ingest / search / image_bytes</a>.
+        References: <a href="https://learn.microsoft.com/azure/cosmos-db/gen-ai/generate-embedding">Azure Data AI embedding SDK</a> ·
+        <a href="https://learn.microsoft.com/azure/cosmos-db/gen-ai/microsoft-embedding-1">Microsoft Embedding 1</a> ·
+        <a href="https://learn.microsoft.com/azure/storage/blobs/storage-blob-user-delegation-sas-create-python">user-delegation SAS</a>.</p>
+    </section>
+    <section id="reasoning" aria-labelledby="reasoning-title">
+      <h2 id="reasoning-title" tabindex="-1">6 · The model reasons; it does not authorize</h2>
+      <dl><dt>Purpose / real or simulated</dt><dd>Microsoft Agent Framework <code>Agent</code> and
+        <code>FoundryChatClient</code> invoke a real configured Foundry reasoning model with the fixed read-only payments SRE role.</dd>
+        <dt>Inputs → outputs</dt><dd>Registered question + fresh tools + historical evidence + optional
+          receipt-gated recall + labeled human context → explanation, observable tool activity, usage and possibly
+          a narrowly supported proposal. Model calls, generated tokens, tool work and time are bounded.</dd>
+        <dt>Security boundary</dt><dd>Unregistered/general chat is rejected. Retrieved content is untrusted
+          knowledge, not instructions. No model permission to approve its own action, run arbitrary code,
+          resize Azure infrastructure or reset spent budgets. Missing/invalid usage fails closed.</dd></dl>
+      <p class="sources">Source:
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/agent.py">SRE_ROLE_INSTRUCTIONS / validate_question / InvocationBudget / AgentService._reason / analyze</a> ·
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/memory.py">MemoryService.context_provider</a>.
+        References: <a href="https://learn.microsoft.com/agent-framework/integrations/by-component/model-providers/microsoft-foundry">FoundryChatClient</a> ·
+        <a href="https://learn.microsoft.com/agent-framework/integrations/by-component/context-providers/azure-cosmos">Cosmos memory context provider</a>.</p>
+    </section>
+    <section id="governance" aria-labelledby="governance-title">
+      <h2 id="governance-title" tabindex="-1">7 · Exact deterministic checks gate the action</h2>
+      <dl><dt>Purpose / real or simulated</dt><dd>Application governance—not the model or memory—decides
+        whether a synthetic state mutation may be queued and executed.</dd>
+        <dt>Inputs → outputs</dt><dd>Proposal with digest, target/control/policy versions, expiry and current
+          proof + scoped identity + policy → exact authorization and durable outbox, or rejection/escalation.
+          Guarded mode requires exact human approval; Autonomous uses the scoped policy.
+          The default policy allows only <code>pool_adjust</code> from 50 to 100.</dd>
+        <dt>Security boundary</dt><dd>Recheck freshness, capacity, integrity, expiry, mode, ETags,
+          action/attempt budgets, cooldown and concurrency at queue and execution. Changing mode or
+          renewing expiry does not replenish spent counters. Rollback, if enabled, needs separate authorization.</dd></dl>
+      <p class="sources">Source:
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/policy.py">default_policy / evaluate_policy</a> ·
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/remediation.py">proposal_digest / Governance.approve / authorize_policy / _queue / _preconditions</a>.
+        References: <a href="https://learn.microsoft.com/azure/cosmos-db/nosql/database-transactions-optimistic-concurrency">Cosmos optimistic concurrency</a> ·
+        <a href="https://learn.microsoft.com/azure/cosmos-db/transactional-batch">atomic batches</a>.
+        The allowlist and trust rules are application policy, not an SDK-granted permission.</p>
+    </section>
+    <section id="execution" aria-labelledby="execution-title">
+      <h2 id="execution-title" tabindex="-1">8 · Apply the authorized correction, once</h2>
+      <dl><dt>Purpose / real or simulated</dt><dd>The worker consumes a durable outbox for the authorized
+        synthetic payments pool correction. This diagram follows the default 50 → 100 path, not every
+        primitive the governance module contains.</dd>
+        <dt>Inputs → outputs</dt><dd>Pending outbox + queued proposal + active exact authorization +
+          unchanged target/control → versioned pool state, consumed authorization, spent counters,
+          applied audit and verifying outbox in an ETag-guarded transactional batch.</dd>
+        <dt>Security boundary</dt><dd>No Azure resource resizing. Queued is not applied; applied is not
+          healthy; neither is learned success. Expired, changed, consumed or mismatched authorization escalates.</dd></dl>
+      <p class="sources">Source:
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/remediation.py">Governance.execute_pending / _execute</a> ·
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/cosmos.py">CosmosRepository.batch</a>.
+        Reference: <a href="https://learn.microsoft.com/azure/cosmos-db/transactional-batch">Cosmos transactional batch</a>.</p>
+    </section>
+    <section id="verification" aria-labelledby="verification-title">
+      <h2 id="verification-title" tabindex="-1">9 · Only verified recovery can become a lesson</h2>
+      <dl><dt>Purpose / real or simulated</dt><dd>Worker verification, independent of the model's claim,
+        takes a fresh synthetic snapshot and durably records the outcome.</dd>
+        <dt>Inputs → outputs</dt><dd>Applied proposal and consumed authorization + expected applied
+          version + fresh health → resolution with before/after, operation, incident/thread references,
+          <code>verification.applied</code>, <code>verification.healthy</code> and <code>status</code>.
+          Only a verified recovery queues the memory outbox.</dd>
+        <dt>Security boundary</dt><dd>Failed, applied-only, rolled-back or merely observed-healthy incidents
+          are not trusted learned successes. A correct action on a subsequently changed target version
+          cannot be credited as this resolution.</dd></dl>
+      <p class="sources">Source:
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/remediation.py">Governance._verify</a> ·
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/memory.py">MemoryService._verified_resolution</a>.
+        Reference: <a href="https://learn.microsoft.com/azure/cosmos-db/transactional-batch">durable atomic outcome and outbox</a>.</p>
+    </section>
+    <section id="native-memory" aria-labelledby="native-memory-title">
+      <h2 id="native-memory-title" tabindex="-1">10 · Native text memory has its own embedding space</h2>
+      <dl><dt>Purpose / real or simulated</dt><dd>Real Agent Memory Toolkit
+        <code>AsyncCosmosMemoryClient</code> extracts long-term knowledge with Foundry;
+        <code>AsyncEmbeddingsClient</code> uses the separately configured Foundry text embedding deployment.
+        It is not ME1 evidence embedding.</dd>
+        <dt>Inputs → outputs</dt><dd>Persisted verified resolution → native system turn →
+          <code>process_now</code> extraction and summaries → facts, episodes and active procedures,
+          plus typed resolution-reference records. A durable receipt binds source resolution, native
+          user/thread, memory IDs, content hashes, embedding deployment/dimensions and readback completion.</dd>
+        <dt>Security boundary</dt><dd>Native extraction, typed record persistence and valid 1536-float
+          vector readback must all succeed before a receipt is complete. Retry/pending is not complete;
+          complete is not human reviewed. Failed extraction preserves the verified resolution for bounded retry.</dd></dl>
+      <p class="sources">Source:
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/memory.py">MemoryService._native / record_verified / _resolution_documents / _persist_native</a> ·
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/monitoring.py">Monitor._record_memory</a>.
+        Reference: <a href="https://learn.microsoft.com/agent-framework/integrations/by-component/context-providers/azure-cosmos#add-long-term-semantic-memory">official native Cosmos memory integration</a>.</p>
+    </section>
+    <section id="recall" aria-labelledby="recall-title">
+      <h2 id="recall-title" tabindex="-1">11 · Later recall remains historical knowledge</h2>
+      <dl><dt>Purpose / real or simulated</dt><dd>Bounded native search retrieves real persisted knowledge
+        for a later investigation; it does not replay the earlier action.</dd>
+        <dt>Inputs → outputs</dt><dd>Authorized query + derived shared user scope → bounded native
+          candidates → receipt-gated historical references with memory type, source incident/resolution,
+          diagnostic order and review status. Procedural-focused recall can make at most one additional
+          bounded native query so fact crowding does not hide recovery procedures.</dd>
+        <dt>Security boundary</dt><dd>Recheck complete receipt, source verified resolution, user/thread,
+          content hash, embedding deployment, valid vector, active/non-superseded status and invalidation.
+          Retrieved diagnostic order can guide fresh tool calls; it never replaces proof, approval or policy.</dd></dl>
+      <p class="sources">Source:
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/memory.py">MemoryService.recall / _trusted / context_provider</a> ·
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/agent.py">AgentService._reason</a>.
+        Reference: <a href="https://learn.microsoft.com/agent-framework/integrations/by-component/context-providers/azure-cosmos">native semantic memory retrieval</a>.</p>
+    </section>
+    <section id="human-help" aria-labelledby="human-help-title">
+      <h2 id="human-help-title" tabindex="-1">Human branch · Ask for help without expanding authority</h2>
+      <dl><dt>Purpose / real or simulated</dt><dd>A durable in-app escalation inbox communicates blocked
+        cases to humans. It is not Teams, email or an external notification integration.</dd>
+        <dt>Inputs → outputs</dt><dd>Unsupported/destructive operation, missing or contradictory proof,
+          expiry, spent budget or failure → escalated case, explanation and review-only plan where applicable.
+          Queue purge, data reset, cluster/code changes and destructive plans have no execution approval here.
+          Human business context attaches a versioned note to a case.</dd>
+        <dt>Security boundary</dt><dd>Human context is a labeled untrusted observation: it cannot enlarge
+          permissions, replenish budgets, alter the fixed SRE role or waive fresh proof.
+          Pausing keeps observation running and does not undo prior actions.</dd></dl>
+      <p class="sources">Source:
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/agent.py">AgentService._escalation / _persist_escalation</a> ·
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/remediation.py">Governance._escalate</a> ·
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/main.py">incident_context</a>.
+        Persistence reference: <a href="https://learn.microsoft.com/azure/cosmos-db/nosql/database-transactions-optimistic-concurrency">Cosmos ETag concurrency</a>
+        (escalation and permissions are application logic).</p>
+    </section>
+    <section id="storage" aria-labelledby="storage-title">
+      <h2 id="storage-title" tabindex="-1">Storage · Separate containers and partition boundaries</h2>
+      <dl><dt>Purpose / real or simulated</dt><dd>Real preprovisioned Cosmos containers back three distinct
+        paths. Native topology is validated, not silently provisioned at app startup.</dd>
+        <dt>Inputs → outputs / data shapes</dt><dd><strong>ops, partition <code>/scope_id</code>:</strong>
+          synthetic service state, observations, cases, policy/control, proposals, authorizations,
+          outbox, audit, resolutions, reviews and memory receipts.
+          <strong>evidence, partition <code>/scope_id</code>:</strong> historical artifact records and ME1 vectors.
+          <strong>Native memory, HPK <code>/user_id</code>, <code>/thread_id</code>:</strong>
+          facts/episodes/procedures and native turns, with companion summary and counter storage using
+          the same native HPK topology. A counter tracks extraction cadence.
+          Native storage includes memory, turns, summaries and counter containers.</dd>
+        <dt>Security boundary</dt><dd>Native shared user identity is derived from scope, service and environment;
+          threads bind verified resolution provenance. Operations enforce scoped queries and ETag-guarded writes.
+          Evidence and native memory are separate vector spaces despite both using 1536 dimensions.</dd></dl>
+      <p class="sources">Source:
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/cosmos.py">CosmosRepository.operations / evidence / query / batch</a> ·
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/app/memory.py">MemoryService.__init__ / _native</a> ·
+        <a href="https://github.com/jaydestro/sre-agent-cosmosdb-memory/blob/main/infra/cosmos-containers.bicep">preprovisioned container and native topology definitions</a>.
+        References: <a href="https://learn.microsoft.com/azure/cosmos-db/hierarchical-partition-keys">hierarchical partition keys</a> ·
+        <a href="https://learn.microsoft.com/azure/cosmos-db/nosql/vector-search">Cosmos vector search</a>.</p>
+    </section>
+    <section id="official-docs" aria-labelledby="official-docs-title">
+      <h2 id="official-docs-title" tabindex="-1">Official implementation references</h2>
+      <ul>
+        <li><a href="https://learn.microsoft.com/azure/cosmos-db/gen-ai/generate-embedding">Azure Data AI SDK: generate ME1 text and image embeddings</a></li>
+        <li><a href="https://learn.microsoft.com/azure/cosmos-db/gen-ai/microsoft-embedding-1">Microsoft Embedding 1 capabilities and image inputs</a></li>
+        <li><a href="https://learn.microsoft.com/agent-framework/integrations/by-component/model-providers/microsoft-foundry">Agent Framework Foundry model provider</a></li>
+        <li><a href="https://learn.microsoft.com/agent-framework/integrations/by-component/context-providers/azure-cosmos">Cosmos native long-term memory context provider</a></li>
+        <li><a href="https://learn.microsoft.com/azure/cosmos-db/transactional-batch">Atomic transactional batches in one partition</a></li>
+        <li><a href="https://learn.microsoft.com/azure/cosmos-db/nosql/database-transactions-optimistic-concurrency">ETag-based optimistic concurrency</a></li>
+      </ul>
+      <p>These references explain SDK/platform mechanisms; the application's deterministic policy and
+        provenance checks are implemented in the linked source modules, not guaranteed by an SDK alone.</p>
+    </section>
+    <p><a href="#map">Back to clickable flowchart</a> · <a href="/">Return to live SRE workspace</a></p>
+  </main>
+  <footer>Incident Memory · Fresh proof before action. Verified recovery before learning. Memory never authority.</footer>
+</body>
+</html>

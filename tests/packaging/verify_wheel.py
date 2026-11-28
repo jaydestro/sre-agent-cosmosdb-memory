@@ -14,6 +14,8 @@ ASSETS = {
     "app/web/index.html",
     "app/web/app.js",
     "app/web/styles.css",
+    "app/web/architecture.html",
+    "app/web/architecture.css",
     "app/data/artifacts.json",
     "app/data/incident-report.md",
     "app/data/pool-runbook.md",
@@ -42,11 +44,12 @@ with TestClient(create_app(Settings(_env_file=None, allow_azure_use=False))) as 
     html = client.get("/")
     assert html.status_code == 200
     assert html.content == files("app").joinpath("web", "index.html").read_bytes()
-    for name in ("app.js", "styles.css"):
+    assert b'href="/static/architecture.html"' in html.content
+    for name in ("app.js", "styles.css", "architecture.html", "architecture.css"):
         response = client.get("/static/" + name)
         assert response.status_code == 200
         assert response.content == files("app").joinpath("web", name).read_bytes()
-print("Installed wheel: HTML, static assets and all six sample fixtures verified.")
+print("Installed wheel: HTML, linked architecture guide, static assets and six fixtures verified.")
 """
 
 

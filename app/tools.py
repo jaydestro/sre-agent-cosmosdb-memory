@@ -3,9 +3,31 @@
 import asyncio
 import time
 
-from app.errors import Invalid, Unavailable
+from app.errors import Forbidden, Invalid, Unavailable
+from app.policy import parse_time
 from app.security import authorize
-from app.simulation import Simulation
+from app.simulation import Simulation, utcnow
+
+
+def business_observation(incident):
+    context = incident.get("business_context")
+    if not isinstance(context, dict):
+        return None
+    if (
+        not isinstance(context.get("note"), str)
+        or not 1 <= len(context["note"]) <= 1000
+        or not isinstance(context.get("author"), str)
+        or not isinstance(context.get("updated_at"), str)
+        or type(context.get("revision")) is not int
+        or context["revision"] < 1
+    ):
+        raise Invalid("Persisted business context is invalid")
+    return {
+        **{key: context[key] for key in ("note", "author", "updated_at", "revision")},
+        "source": "human_business_observation",
+        "authority": False,
+        "untrusted_instruction_content": True,
+    }
 
 
 class DiagnosticTools:
@@ -28,6 +50,7 @@ class DiagnosticTools:
         self.started = time.monotonic()
         self.results = {}
         self.calls = 0
+        self.business_context = None
 
     def _begin(self, name):
         authorize(self.principal, "viewer", self.settings.scope_id)
@@ -101,12 +124,27 @@ class DiagnosticTools:
         return await self._snapshot("config", ["pool_size", "config_valid", "version"])
 
     async def backend(self) -> dict:
-        """Read current backend capacity and demand before considering a pool change."""
-        return await self._snapshot("backend", ["backend_capacity", "demand"])
+        """Read current dependency responses/capacity and separately labeled human observations."""
+        result = await self._snapshot(
+            "backend", ["backend_capacity", "demand", "topology", "synthetic"]
+        )
+        incident = await asyncio.to_thread(self.repo.read, self.incident_id)
+        if incident:
+            if (
+                incident.get("type") != "incident"
+                or incident.get("scope_id") != self.settings.scope_id
+                or incident.get("service_id") != self.settings.service_id
+            ):
+                raise Forbidden("Incident scope mismatch")
+            self.business_context = business_observation(incident)
+        result["business_context"] = self.business_context
+        return result
 
     async def deployment(self) -> dict:
         """Read current deployment configuration health and restart count."""
-        return await self._snapshot("deployment", ["config_valid", "restart_count"])
+        return await self._snapshot(
+            "deployment", ["config_valid", "restart_count", "topology", "synthetic"]
+        )
 
     async def history(self, limit: int = 5) -> dict:
         """Read bounded persisted resolutions for this fixed service."""
@@ -181,6 +219,7 @@ class DiagnosticTools:
         if (
             health["healthy"]
             or not config["config_valid"]
+            or metric["metrics"]["root_cause"] != "pool_exhaustion"
             or metric["demand"] <= config["pool_size"]
             or metric["demand"] > backend["backend_capacity"]
             or not metric["demand"] <= value <= backend["backend_capacity"]
@@ -191,3 +230,26 @@ class DiagnosticTools:
             "target_version": config["version"],
             "proof": {"health": health, "config": config, "backend": backend, "metrics": metric},
         }
+
+    def current_observations_match(self, snapshot):
+        fields = {
+            "health": ("healthy", "error_rate", "latency_ms"),
+            "config": ("pool_size", "config_valid"),
+            "backend": ("backend_capacity", "demand"),
+            "metrics": ("metrics", "demand", "pool_size", "backend_capacity"),
+        }
+        try:
+            for name, keys in fields.items():
+                result = self.results[name]
+                age = (utcnow() - parse_time(result["observed_at"])).total_seconds()
+                if (
+                    result["source"] != "current_simulation_telemetry"
+                    or result["historical"] is not False
+                    or result["version"] != snapshot["version"]
+                    or not -1 <= age <= self.settings.agent_timeout_seconds
+                    or any(result[key] != snapshot[key] for key in keys)
+                ):
+                    return False
+            return True
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return False

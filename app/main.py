@@ -15,10 +15,12 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from app.agent import UnsupportedQuestion, validate_question
+from app.agent import SRE_ROLE_INSTRUCTIONS, UnsupportedQuestion, validate_question
 from app.config import Settings
-from app.errors import ApplicationError, Conflict, Unavailable
+from app.errors import ApplicationError, Conflict, Forbidden, Invalid, Unavailable
+from app.remediation import replacement
 from app.security import authorize, get_principal, validate_origin
+from app.simulation import timestamp
 
 LOG = logging.getLogger(__name__)
 Identifier = Annotated[str, StringConstraints(min_length=1, max_length=160, pattern=r"^[\w:.-]+$")]
@@ -61,7 +63,25 @@ class Review(Input):
 
 
 class Scenario(Input):
-    scenario: Literal["pool_exhaustion", "deployment_error", "healthy"]
+    scenario: Literal[
+        "pool_exhaustion",
+        "deployment_error",
+        "healthy",
+        "black_friday",
+        "node_pressure",
+        "bad_rollout",
+        "checkout_bug",
+        "firewall_block",
+    ]
+
+
+class BusinessContext(Input):
+    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+    expected_revision: int = Field(ge=0)
+
+
+class SandboxBootstrap(Input):
+    consent: bool
 
 
 async def invoke(method, *args, **kwargs):
@@ -248,7 +268,11 @@ def create_app(settings: Settings | None = None, dependencies: dict | None = Non
                     "available": False,
                     "setup": getattr(app.state, "setup_reason", "Developer setup is required."),
                     "azure_use_enabled": config.allow_azure_use,
-                    "operator": {"subject": identity.subject, "roles": sorted(identity.roles)},
+                    "operator": {
+                        "subject": identity.subject,
+                        "roles": sorted(identity.roles),
+                        "kind": identity.kind,
+                    },
                 },
                 status_code=503,
             )
@@ -265,6 +289,7 @@ def create_app(settings: Settings | None = None, dependencies: dict | None = Non
                     invoke(repo.query, "audit", limit=20),
                     invoke(repo.query, "incident", limit=20),
                     invoke(repo.query, "memory_review", limit=20),
+                    invoke(repo.read, f"observation:{config.service_id}"),
                 )
                 snapshot_cache.update(
                     at=time.monotonic(),
@@ -277,6 +302,7 @@ def create_app(settings: Settings | None = None, dependencies: dict | None = Non
                                 "history",
                                 "incidents",
                                 "memory_reviews",
+                                "observer",
                             ),
                             values,
                             strict=True,
@@ -287,7 +313,11 @@ def create_app(settings: Settings | None = None, dependencies: dict | None = Non
         return {
             "available": True,
             **snapshot_cache["value"],
-            "operator": {"subject": identity.subject, "roles": sorted(identity.roles)},
+            "operator": {
+                "subject": identity.subject,
+                "roles": sorted(identity.roles),
+                "kind": identity.kind,
+            },
             "scope": config.scope_id,
             "service": config.service_id,
             "development": config.app_env == "development",
@@ -296,6 +326,24 @@ def create_app(settings: Settings | None = None, dependencies: dict | None = Non
                 "running": monitor_task is not None and not monitor_task.done(),
                 "interval_seconds": config.monitor_interval_seconds,
                 "browser_required": False,
+            },
+            "agent_limits": {
+                "max_steps": config.agent_max_steps,
+                "max_tool_calls": config.agent_max_tool_calls,
+                "max_generated_tokens": config.agent_max_tokens,
+                "timeout_seconds": config.agent_timeout_seconds,
+            },
+            "agent_role": {
+                "name": "Scoped read-only payments SRE investigator",
+                "scope": config.scope_id,
+                "service": config.service_id,
+                "instructions": SRE_ROLE_INSTRUCTIONS,
+                "authority": False,
+            },
+            "storage": {
+                "operations": config.cosmos_operations_container,
+                "evidence": config.cosmos_evidence_container,
+                "native_memory": config.cosmos_memory_container,
             },
             "snapshot_cache_seconds": 10,
         }
@@ -355,9 +403,100 @@ def create_app(settings: Settings | None = None, dependencies: dict | None = Non
         identity = await principal(request)
         return await invoke(require("memory").list, identity)
 
+    @app.post("/api/incidents/{incident_id}/context")
+    async def incident_context(incident_id: Identifier, body: BusinessContext, request: Request):
+        identity = await principal(request, "operator", True)
+        if identity.kind != "human":
+            raise Forbidden("Human business context required")
+        governance = require("governance")
+
+        def persist():
+            incident = governance._read(incident_id, "incident")
+            current = incident.get("business_context")
+            revision = current.get("revision", 0) if isinstance(current, dict) else 0
+            if type(revision) is not int or revision != body.expected_revision:
+                raise Conflict("Business context revision changed")
+            context = {
+                "note": body.note,
+                "author": identity.subject,
+                "updated_at": timestamp(),
+                "revision": revision + 1,
+            }
+            require("repo").batch(
+                [
+                    replacement(incident, business_context=context),
+                    (
+                        "create",
+                        (
+                            governance._audit(
+                                f"{incident_id}:business_context:{context['revision']}",
+                                "business_context_added",
+                                incident_id=incident_id,
+                                subject=identity.subject,
+                                revision=context["revision"],
+                            ),
+                        ),
+                    ),
+                ]
+            )
+            return {"incident_id": incident_id, "business_context": context, "authority": False}
+
+        result = await asyncio.to_thread(persist)
+        invalidate_cache()
+        return result
+
+    @app.post("/api/sandbox/bootstrap")
+    async def sandbox_bootstrap(body: SandboxBootstrap, request: Request):
+        identity = await principal(request, "operator", True)
+        if body.consent is not True:
+            raise Invalid("Explicit synthetic infrastructure consent required")
+        if config.app_env != "development":
+            raise Forbidden("Development sandbox only")
+        simulation = require("simulation")
+        before = await invoke(simulation.snapshot)
+        result = await invoke(simulation.bootstrap, identity)
+        invalidate_cache()
+        return {
+            "simulated": True,
+            "initialized": True,
+            "changed": before["_etag"] != result["_etag"],
+            "version": result["version"],
+            "topology": result["topology"],
+            "authority": False,
+        }
+
+    @app.post("/api/sandbox/request")
+    async def sandbox_request(body: Input, request: Request):
+        await principal(request, "operator", True)
+        result = await invoke(require("simulation").request)
+        control = await invoke(require("governance").control)
+        cause = result["metrics"]["root_cause"]
+        result["state_status"] = (
+            "under_remediation"
+            if control.get("inflight")
+            else (
+                "healthy"
+                if cause == "healthy"
+                else ("failing" if cause == "pool_exhaustion" else "needs_human_review")
+            )
+        )
+        result["authority"] = False
+        return result
+
+    @app.get("/sandbox/storefront")
+    async def sandbox_storefront(request: Request):
+        await principal(request)
+        if config.app_env != "development":
+            raise Forbidden("Loopback development sandbox only")
+        result = await invoke(require("simulation").request)
+        result["authority"] = False
+        return JSONResponse(result, status_code=result["response"]["status_code"])
+
     @app.post("/api/memories/{memory_id}/review")
     async def review_memory(memory_id: Identifier, body: Review, request: Request):
         identity = await principal(request, "operator", True)
+        if identity.kind != "human":
+            raise Forbidden("Human memory review required")
         result = await invoke(require("memory").review, memory_id, identity, body.reason)
         invalidate_cache()
         return result
@@ -365,6 +504,8 @@ def create_app(settings: Settings | None = None, dependencies: dict | None = Non
     @app.post("/api/memories/{memory_id}/invalidate")
     async def invalidate_memory(memory_id: Identifier, body: Review, request: Request):
         identity = await principal(request, "operator", True)
+        if identity.kind != "human":
+            raise Forbidden("Human memory invalidation required")
         result = await invoke(require("memory").invalidate, memory_id, identity, body.reason)
         invalidate_cache()
         return result

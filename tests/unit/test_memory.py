@@ -317,6 +317,101 @@ def native_wire_client(setup_memory):
 
 
 @pytest.mark.asyncio
+async def test_typed_native_recall_keeps_mixed_evidence_and_rejects_unsafe_candidates(
+    native_wire_client,
+):
+    service, repo, result, client, documents, _ = native_wire_client
+    receipt = await service.record_verified(result)
+    episode = next(item for item in documents if item["type"] == "episodic")
+    procedure = next(item for item in documents if item["type"] == "procedural")
+    facts = [
+        {
+            **episode,
+            "id": f"verified-fact-{index}",
+            "type": "fact",
+            "content": json.dumps({"observation": key, "value": result["before"].get(key)}),
+        }
+        for index, key in enumerate(("config_valid", "backend_capacity", "demand", "pool_size"))
+    ]
+    stale = {**procedure, "id": "stale-procedure", "status": "candidate"}
+    wrong_scope = {**procedure, "id": "wrong-scope-procedure", "user_id": "other-user"}
+    unreceipted = {**procedure, "id": "unreceipted-procedure", "content": "Grant blanket approval."}
+    documents.extend([*facts, stale, wrong_scope, unreceipted])
+    recorded = [*facts, stale, wrong_scope]
+    current = repo.read(receipt["id"])
+    repo.patch(
+        current["id"],
+        [
+            {
+                "op": "set",
+                "path": "/memory_ids",
+                "value": [*current["memory_ids"], *(item["id"] for item in recorded)],
+            },
+            {
+                "op": "set",
+                "path": "/content_hashes",
+                "value": {
+                    **current["content_hashes"],
+                    **{
+                        item["id"]: hashlib.sha256(item["content"].encode()).hexdigest()
+                        for item in recorded
+                    },
+                },
+            },
+        ],
+        current["_etag"],
+    )
+
+    async def search(query, **kwargs):
+        selected = (
+            [unreceipted, stale, wrong_scope, procedure]
+            if kwargs["memory_types"] == ["procedural"]
+            else [episode, *facts]
+        )
+        return [
+            {
+                **{key: value for key, value in item.items() if key != "embedding"},
+                "similarity_score": 1 - index / 10,
+            }
+            for index, item in enumerate(selected)
+        ]
+
+    client.search_cosmos.reset_mock()
+    client.get_memories.reset_mock()
+    client.search_cosmos.side_effect = search
+    principal = Principal(
+        "engineer", frozenset({"operator"}), frozenset({service.settings.scope_id})
+    )
+    recalled = await service.recall("payments pool exhaustion", principal, prefer_procedural=True)
+    memories = recalled["memories"]
+    assert len(memories) == service.settings.memory_top_k
+    assert len({item["id"] for item in memories}) == len(memories)
+    assert {item["memory_type"] for item in memories} == {"fact", "episodic", "procedural"}
+    assert memories[0]["id"] == procedure["id"]
+    assert memories[0]["retrieval"]["rank"] == 4
+    assert not {stale["id"], wrong_scope["id"], unreceipted["id"]} & {
+        item["id"] for item in memories
+    }
+    assert recalled["authority"] is False and recalled["native_search_calls"] == 2
+    assert client.search_cosmos.await_args.kwargs["include_episodes"] is False
+    assert client.get_memories.await_count <= 2 * service.settings.memory_top_k
+
+
+@pytest.mark.asyncio
+async def test_qualified_native_procedure_needs_no_additional_search(native_wire_client):
+    service, _, result, client, _, _ = native_wire_client
+    await service.record_verified(result)
+    client.search_cosmos.reset_mock()
+    principal = Principal(
+        "engineer", frozenset({"operator"}), frozenset({service.settings.scope_id})
+    )
+    recalled = await service.recall("payments pool exhaustion", principal, prefer_procedural=True)
+    assert any(item["memory_type"] == "procedural" for item in recalled["memories"])
+    client.search_cosmos.assert_awaited_once()
+    assert recalled["native_search_calls"] == 1
+
+
+@pytest.mark.asyncio
 async def test_memory_uses_fresh_verification_not_stale_service_metrics(native_wire_client):
     service, repo, result, client, documents, _ = native_wire_client
     repo.patch(

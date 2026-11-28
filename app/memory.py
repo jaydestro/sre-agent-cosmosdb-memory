@@ -411,20 +411,40 @@ class MemoryService:
             )
         return result
 
-    async def recall(self, query: str, principal) -> dict:
+    async def recall(self, query: str, principal, *, prefer_procedural: bool = False) -> dict:
+        from app.tools import DiagnosticTools
+
         authorize(principal, "viewer", self.settings.scope_id)
         if not isinstance(query, str) or not query.strip() or len(query) > 4000:
             raise Invalid("Memory query must be nonempty and bounded.")
+        if type(prefer_procedural) is not bool:
+            raise Invalid("Memory retrieval intent must be a boolean.")
         start = time.perf_counter()
         client = await self._native()
-        try:
-            documents = await client.search_cosmos(
-                query,
-                user_id=self.user_id,
-                top_k=self.settings.memory_top_k,
-                memory_types=["fact", "procedural"],
-                include_episodes=True,
+        strategy = "native_mixed_semantic"
+        searches = 1
+
+        def diagnostic(memory):
+            order = memory.get("diagnostic_order")
+            return (
+                memory.get("memory_type") == "procedural"
+                and isinstance(order, list)
+                and bool(order)
+                and all(
+                    isinstance(name, str) and name in DiagnosticTools.allowed_names
+                    for name in order
+                )
             )
+
+        async def ranked_memories(documents, source):
+            ranked = {
+                document["id"]: {
+                    "rank": index + 1,
+                    "strategy": source,
+                    "similarity_score": document.get("similarity_score"),
+                }
+                for index, document in enumerate(documents[: self.settings.memory_top_k])
+            }
             # Native vector-search projections omit embeddings. Fetch only ranked hit IDs
             # before treating a receipt as currently retrieval-ready.
             readbacks = await asyncio.gather(
@@ -444,6 +464,36 @@ class MemoryService:
                 if matched.get("id") == hit["id"]
             ]
             memories = await asyncio.to_thread(self._trusted, documents)
+            for memory in memories:
+                memory["retrieval"] = ranked[memory["id"]]
+            return memories
+
+        try:
+            documents = await client.search_cosmos(
+                query,
+                user_id=self.user_id,
+                top_k=self.settings.memory_top_k,
+                memory_types=["fact", "procedural"],
+                include_episodes=True,
+            )
+            memories = await ranked_memories(documents, strategy)
+            if prefer_procedural and not any(diagnostic(memory) for memory in memories):
+                searches += 1
+                candidates = await client.search_cosmos(
+                    query,
+                    user_id=self.user_id,
+                    top_k=self.settings.memory_top_k,
+                    memory_types=["procedural"],
+                    include_episodes=False,
+                )
+                procedures = await ranked_memories(candidates, "native_typed_procedural")
+                selected = next((memory for memory in procedures if diagnostic(memory)), None)
+                if selected:
+                    memories = [
+                        selected,
+                        *(memory for memory in memories if memory["id"] != selected["id"]),
+                    ][: self.settings.memory_top_k]
+                    strategy = "native_mixed_with_procedural"
         except (Invalid, Forbidden):
             raise
         except Exception:
@@ -456,6 +506,8 @@ class MemoryService:
             "ru": None,
             "historical": True,
             "authority": False,
+            "retrieval_strategy": strategy,
+            "native_search_calls": searches,
         }
 
     async def list(self, principal):

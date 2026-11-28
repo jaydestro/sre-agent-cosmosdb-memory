@@ -68,6 +68,9 @@ def get_principal(request: Request, settings: Settings) -> Principal:
     ingress to the application. Never enable trusted_auth_proxy for public app
     ports: the encoded principal is not itself a signed credential.
     """
+    agent_header = request.headers.get("x-demo-agent")
+    if agent_header is not None and settings.app_env != "development":
+        raise Forbidden("Local agent identities are not available in hosted environments.")
     if settings.app_env == "development":
         try:
             hostname = urlsplit("//" + request.headers.get("host", "")).hostname
@@ -80,6 +83,19 @@ def get_principal(request: Request, settings: Settings) -> Principal:
             or not _loopback(hostname)
         ):
             raise Forbidden("Local identities are restricted to loopback development.")
+        if agent_header is not None:
+            if (
+                agent_header != "copilot"
+                or "x-demo-operator" in request.headers
+                or "x-ms-client-principal" in request.headers
+            ):
+                raise Forbidden("A fixed agent identity cannot carry human identity headers.")
+            return Principal(
+                "copilot",
+                frozenset({"operator", "viewer"}),
+                frozenset({settings.scope_id}),
+                kind="agent",
+            )
         subject = request.headers.get("x-demo-operator", settings.local_operator_id)
         return _membership(subject, settings, local=True)
     if not settings.trusted_auth_proxy:

@@ -28,6 +28,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+copilot = ["mcp==2.3.0"]
 dev = [
   "pytest>=8.3,<10",
   "pytest-asyncio>=0.25,<2",
@@ -55,6 +56,8 @@ include = [
   "app/web/index.html",
   "app/web/app.js",
   "app/web/styles.css",
+  "app/web/architecture.html",
+  "app/web/architecture.css",
   "app/data/artifacts.json",
   "app/data/incident-report.md",
   "app/data/pool-runbook.md",

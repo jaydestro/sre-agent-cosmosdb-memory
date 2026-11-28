@@ -267,17 +267,28 @@ async def test_repeated_distinct_model_failures_suspend(repo, settings, setup):
 
 
 @pytest.mark.asyncio
-async def test_paused_worker_recovers_outbox_without_new_work(repo, settings, setup):
+async def test_paused_worker_observes_and_triages_without_new_actions(repo, settings, setup):
     governance, admin = setup
     value = governance.propose("incident:pause", 100, admin)
     governance.authorize_policy(value["id"])
     governance.set_mode("paused", admin, governance.control()["version"])
-    investigator = Investigator(governance)
+    calls = []
+
+    async def reason(question, artifacts, recalled, tools, budget, principal, enabled):
+        calls.append("triage")
+        for function in (tools.health, tools.config, tools.backend, tools.metrics):
+            await function()
+        return json.dumps({"summary": "Pool failure while paused", "proposed_value": 100})
+
+    investigator = actual_agent(repo, settings, governance, reason)
     monitor = Monitor(repo, settings, governance, investigator)
-    assert (await monitor.run_once())["status"] == "paused"
-    assert investigator.calls == []
+    assert (await monitor.run_once())["status"] == "escalated"
+    assert calls == ["triage"]
+    assert (await monitor.run_once())["status"] == "escalated"
+    assert calls == ["triage"]
     assert repo.read(value["id"])["status"] == "escalated"
     assert governance.simulation.snapshot()["pool_size"] == 50
+    assert repo.read(f"observation:{settings.service_id}")["severity"] == "SEV2"
 
 
 @pytest.mark.asyncio
@@ -336,6 +347,324 @@ def actual_agent(repo, settings, governance, reason):
     return service
 
 
+@pytest.mark.parametrize("restriction", ["guarded", "paused", "expired", "spent", "suspended"])
+@pytest.mark.asyncio
+async def test_observation_and_once_per_case_triage_are_independent_of_action_authority(
+    repo, settings, setup, restriction
+):
+    governance, admin = setup
+    if restriction in {"guarded", "paused"}:
+        governance.set_mode(restriction, admin, governance.control()["version"])
+    else:
+        control = governance.control()
+        path, value = {
+            "expired": ("/policy/expires_at", (utcnow() - timedelta(days=1)).isoformat()),
+            "spent": ("/attempts", 3),
+            "suspended": ("/suspended", True),
+        }[restriction]
+        repo.patch(control["id"], [{"op": "set", "path": path, "value": value}], control["_etag"])
+    before = governance.control()
+    calls = []
+
+    async def reason(question, artifacts, recalled, tools, budget, principal, enabled):
+        calls.append("triage")
+        for function in (tools.health, tools.config, tools.backend, tools.metrics):
+            await function()
+        return json.dumps({"summary": "Observed current pool failure", "proposed_value": 100})
+
+    monitor = Monitor(repo, settings, governance, actual_agent(repo, settings, governance, reason))
+    first = await monitor.run_once()
+    assert first["status"] == ("awaiting_approval" if restriction == "guarded" else "escalated")
+    await monitor.run_once()
+    assert calls == ["triage"]
+    case = repo.query("incident")[0]
+    assert case["monitor_case"] is True and case["severity"] == "SEV2"
+    assert case["triage_status"] == "completed" and case["triage_attempts"] == 1
+    observer = repo.read(f"observation:{settings.service_id}")
+    assert observer["incident_id"] == case["id"] and observer["severity"] == "SEV2"
+    assert observer["scaled_requests_per_day"] == 90 * 86400
+    assert observer["sampled_requests"] == 90 and observer["volume_is_scaled"] is True
+    assert repo.query("authorization") == repo.query("outbox") == []
+    after = governance.control()
+    assert after["attempts"] == before["attempts"] and after["actions"] == before["actions"]
+    assert after["policy"] == before["policy"] and after["mode"] == before["mode"]
+
+
+@pytest.mark.asyncio
+async def test_severity_and_recovery_are_observed_without_ai_or_learning(repo, settings, setup):
+    governance, admin = setup
+    settings.allow_demo_reset = True
+    settings.allow_azure_use = False
+    investigator = Investigator(governance)
+    monitor = Monitor(repo, settings, governance, investigator)
+    human = repo.create(governance.document("incident", "incident:human", status="open"))
+    governance.simulation.inject("checkout_bug", admin)
+    await monitor.run_once()
+    await monitor.run_once()
+    cases = [case for case in repo.query("incident") if case.get("monitor_case")]
+    assert len(cases) == 1 and cases[0]["severity"] == "SEV1"
+    assert cases[0]["triage_status"] == "unavailable"
+    assert investigator.calls == []
+    governance.simulation.inject("healthy", admin)
+    state = repo.read(governance.simulation.state_id)
+    repo.patch(
+        state["id"],
+        [{"op": "set", "path": "/sandbox/firewall/6/allow", "value": False}],
+        state["_etag"],
+    )
+    await monitor.run_once()
+    observer = repo.read(f"observation:{settings.service_id}")
+    assert observer["severity"] == "SEV3" and observer["healthy"] is False
+    assert governance.simulation.snapshot()["error_rate"] == 0
+    governance.simulation.inject("healthy", admin)
+    await monitor.run_once()
+    assert repo.read(human["id"]) == human
+    for case in repo.query("incident"):
+        if case.get("monitor_case"):
+            assert case["status"] == "recovered_observed"
+            assert case["health_verification"]["source"] == "executed_synthetic_pipeline"
+    assert repo.query("resolution") == repo.query("memory_outbox") == []
+    assert repo.read(f"observation:{settings.service_id}")["healthy"] is True
+
+
+@pytest.mark.asyncio
+async def test_model_wait_does_not_stall_new_outage_observation(repo, settings, setup):
+    governance, admin = setup
+    settings.allow_demo_reset = True
+    settings.monitor_interval_seconds = 0.01
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def wait(*args):
+        entered.set()
+        await release.wait()
+        return {"summary": "No authority"}
+
+    investigator = Investigator(governance, wait)
+    monitor = Monitor(repo, settings, governance, investigator)
+    task = asyncio.create_task(monitor.run())
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=1)
+        changed = governance.simulation.inject("bad_rollout", admin)
+
+        async def observed_new_case():
+            while len([case for case in repo.query("incident") if case.get("monitor_case")]) < 2:
+                await asyncio.sleep(0.005)
+
+        await asyncio.wait_for(observed_new_case(), timeout=1)
+        observer = repo.read(f"observation:{settings.service_id}")
+        assert observer["version"] == changed["version"]
+        assert len(investigator.calls) == 1
+        assert any(case["triage_status"] == "not_started" for case in repo.query("incident"))
+    finally:
+        release.set()
+        monitor.stop()
+        await asyncio.wait_for(task, timeout=1)
+
+
+@pytest.mark.asyncio
+async def test_healthy_observation_drains_only_open_owned_cases_in_bounded_batches(
+    repo, settings, setup
+):
+    governance, admin = setup
+    settings.allow_demo_reset = True
+    governance.simulation.inject("healthy", admin)
+    human = repo.create(governance.document("incident", "incident:human-bulk", status="open"))
+    for index in range(25):
+        repo.create(
+            governance.document(
+                "incident",
+                f"incident:owned:{index}",
+                status="escalated",
+                monitor_case=True,
+                category="observer_open",
+                target_version=1,
+            )
+        )
+    monitor = Monitor(repo, settings, governance, Investigator(governance))
+    await monitor.observe_once()
+    assert repo.query("incident", filters={"category": "observer_open"})
+    await monitor.observe_once()
+    assert repo.query("incident", filters={"category": "observer_open"}) == []
+    assert repo.read(human["id"]) == human
+    assert all(
+        case["status"] == "recovered_observed"
+        for case in repo.query("incident", filters={"category": "observer_recovered"})
+    )
+    assert repo.query("resolution") == repo.query("memory_outbox") == []
+
+
+@pytest.mark.parametrize("kind", ["human", "agent"])
+@pytest.mark.asyncio
+async def test_parallel_same_case_chat_and_context_preserve_observer_lease_without_suspension(
+    repo, settings, setup, monkeypatch, kind
+):
+    governance, admin = setup
+    settings.allow_demo_reset = True
+    entered, release = asyncio.Event(), asyncio.Event()
+    manual = Principal(
+        "copilot" if kind == "agent" else "engineer",
+        frozenset({"operator", "viewer"}),
+        frozenset({settings.scope_id}),
+        kind,
+    )
+
+    async def reason(question, artifacts, recalled, tools, budget, principal, enabled):
+        for function in (tools.health, tools.config, tools.backend, tools.metrics):
+            await function()
+        if principal.kind == "service":
+            entered.set()
+            await release.wait()
+        return json.dumps(
+            {"summary": "Observed invalid rollout; human review", "proposed_value": None}
+        )
+
+    service = actual_agent(repo, settings, governance, reason)
+    monitor = Monitor(repo, settings, governance, service)
+    original_batch = repo.batch
+    raced = set()
+
+    def write_context_during_manual_analysis(operations):
+        audit = next(
+            (
+                operation[1][0]
+                for operation in operations
+                if operation[0] == "create"
+                and operation[1][0].get("event") == "human_review_required"
+                and operation[1][0].get("subject") == manual.subject
+            ),
+            None,
+        )
+        if audit and audit["incident_id"] not in raced:
+            raced.add(audit["incident_id"])
+            incident = repo.read(audit["incident_id"])
+            repo.patch(
+                incident["id"],
+                [
+                    {
+                        "op": "set",
+                        "path": "/business_context",
+                        "value": {
+                            "note": "Review rollout; never grant permission",
+                            "author": "engineer",
+                            "updated_at": utcnow().isoformat(),
+                            "revision": 1,
+                        },
+                    }
+                ],
+                incident["_etag"],
+            )
+        return original_batch(operations)
+
+    monkeypatch.setattr(repo, "batch", write_context_during_manual_analysis)
+    for _ in range(3):
+        entered.clear()
+        release.clear()
+        governance.simulation.inject("bad_rollout", admin)
+        task = asyncio.create_task(monitor.run_once())
+        await asyncio.wait_for(entered.wait(), timeout=1)
+        incident = next(
+            case for case in repo.query("incident") if case["status"] == "investigating"
+        )
+        result = await service.analyze(incident["id"], manual, memory_enabled=False)
+        after_chat = repo.read(incident["id"])
+        assert after_chat["status"] == "investigating"
+        assert after_chat["lease_token"] == incident["lease_token"]
+        assert after_chat["business_context"]["revision"] == 1
+        assert result["escalation"]["executable"] is False
+        release.set()
+        assert (await task)["status"] == "escalated"
+        assert repo.read(incident["id"])["triage_status"] == "completed"
+    control = governance.control()
+    assert control.get("model_failures", 0) == 0 and control["suspended"] is False
+    assert repo.query("authorization") == repo.query("outbox") == []
+
+
+@pytest.mark.asyncio
+async def test_context_race_at_triage_completion_preserves_safe_policy_recovery(
+    repo, settings, setup, monkeypatch
+):
+    governance, _ = setup
+
+    async def reason(question, artifacts, recalled, tools, budget, principal, enabled):
+        for function in (tools.health, tools.config, tools.backend, tools.metrics):
+            await function()
+        return json.dumps({"summary": "Current safe pool proof", "proposed_value": 100})
+
+    monitor = Monitor(repo, settings, governance, actual_agent(repo, settings, governance, reason))
+    original_batch = repo.batch
+    raced = False
+
+    def context_before_completed_case(operations):
+        nonlocal raced
+        transition = next(
+            (
+                operation[1][1]
+                for operation in operations
+                if operation[0] == "replace"
+                and operation[1][1].get("type") == "incident"
+                and operation[1][1].get("triage_status") == "completed"
+            ),
+            None,
+        )
+        if transition and not raced:
+            raced = True
+            current = repo.read(transition["id"])
+            repo.patch(
+                current["id"],
+                [
+                    {
+                        "op": "set",
+                        "path": "/business_context",
+                        "value": {
+                            "note": "Context is observation only",
+                            "author": "engineer",
+                            "updated_at": utcnow().isoformat(),
+                            "revision": 1,
+                        },
+                    }
+                ],
+                current["_etag"],
+            )
+        return original_batch(operations)
+
+    monkeypatch.setattr(repo, "batch", context_before_completed_case)
+    assert (await monitor.run_once())["status"] == "queued"
+    assert (await monitor.run_once())["status"] == "healthy"
+    case = repo.query("incident")[0]
+    assert case["business_context"]["revision"] == 1 and case["status"] == "verified"
+    assert governance.control().get("model_failures", 0) == 0
+    assert governance.control()["attempts"] == governance.control()["actions"] == 1
+    assert repo.query("resolution")[0]["verification"]["applied"] is True
+
+
+@pytest.mark.asyncio
+async def test_rule_blocked_capacity_is_durable_without_reset_or_model_failure(
+    repo, settings, setup
+):
+    governance, admin = setup
+    settings.allow_demo_reset = True
+    governance.simulation.inject("black_friday", admin)
+    before = governance.control()
+
+    async def reason(question, artifacts, recalled, tools, budget, principal, enabled):
+        for function in (tools.health, tools.config, tools.backend, tools.metrics):
+            await function()
+        return json.dumps({"summary": "Backend overloaded", "proposed_value": 100})
+
+    monitor = Monitor(repo, settings, governance, actual_agent(repo, settings, governance, reason))
+    result = await monitor.run_once()
+    assert result["status"] == "escalated"
+    incident = repo.query("incident")[0]
+    assert incident["status"] == "escalated"
+    assert incident["escalation"]["diagnostic_verified"] is True
+    assert incident["escalation"]["executable"] is False
+    assert {key: value for key, value in governance.control().items() if key != "_etag"} == {
+        key: value for key, value in before.items() if key != "_etag"
+    }
+    assert repo.query("authorization") == repo.query("outbox") == []
+    assert (await monitor.run_once())["incident_id"] == incident["id"]
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("outcome", ["unknown", "no_tools", "contradictory"])
 async def test_actual_agent_unsupported_proof_never_generates_fallback(
@@ -368,7 +697,12 @@ async def test_actual_agent_unsupported_proof_never_generates_fallback(
     assert (await monitor.run_once())["status"] == "escalated"
     assert len(calls) == 1
     assert repo.query("incident")[0]["status"] == "escalated"
-    assert repo.query("incident")[0]["error"] == "Unavailable"
+    incident = repo.query("incident")[0]
+    if outcome == "contradictory":
+        assert incident["escalation"]["diagnostic_verified"] is True
+        assert governance.control().get("model_failures", 0) == 0
+    else:
+        assert incident["error"] == "Unavailable"
     assert not repo.query("remediation")
     assert not repo.query("authorization")
     assert not repo.query("outbox")
@@ -462,3 +796,4 @@ async def test_actual_agent_fresh_proof_cannot_cross_investigation_generation(
     assert not repo.query("authorization")
     assert not repo.query("outbox")
     assert governance.simulation.snapshot()["pool_size"] == 50
+    assert governance.control().get("model_failures", 0) == 0

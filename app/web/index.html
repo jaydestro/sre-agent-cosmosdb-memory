@@ -3,117 +3,246 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Incident Memory · Payments operations</title>
+  <title>Incident Memory · Payments SRE workspace</title>
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/app.js" defer></script>
 </head>
 <body>
+  <a id="skip-link" class="skip-link" href="#monitor-title">Skip to monitoring and agent chat</a>
   <header class="topbar">
     <a class="brand" href="/">IM <span>Incident Memory</span></a>
-    <span class="environment">Payments · Governed operations</span>
+    <span class="environment">Payments · Governed SRE workspace</span>
+    <a class="identity" href="/static/architecture.html">Architecture guide</a>
     <div id="identity" class="identity">Checking operator access</div>
   </header>
   <main>
     <section class="heading">
-      <div><p class="eyebrow">OPERATIONS WORKSPACE</p><h1>Payments incident console</h1>
-      <p>Live telemetry, historical evidence, and exact, accountable actions.</p></div>
-      <button id="refresh" type="button">Refresh snapshot</button>
+      <p class="eyebrow">OBSERVE · TRIAGE · VERIFY · REMEMBER</p>
+      <h1>Payments SRE workspace</h1>
+      <p>A functional single-process synthetic workload. Real Azure SDKs. Memory is knowledge, never permission.</p>
     </section>
     <div id="notice" role="status" aria-live="polite"></div>
     <section id="setup" class="panel" hidden>
-      <h2>Developer setup required</h2>
-      <p id="setup-detail"></p>
-      <p>No runtime mock, model call, or provisioning happens here. Configure Cosmos DB, Foundry,
-      embeddings and a private Blob container; provision resources separately, explicitly opt in,
-      then run the development seed. Restart this process after setup.</p>
-      <p>On localhost development, the server maps <code>X-Demo-Operator: engineer-a</code> to
-      administrator and <code>engineer-b</code> to operator. Deployed access requires a protected,
-      authenticated Container Apps ingress with an explicitly trusted reverse proxy; this console
-      does not implement a token or login bypass.</p>
+      <h2>Developer setup required</h2><p id="setup-detail"></p>
+      <p>No provisioning or runtime mock happens here. Configure preprovisioned Cosmos DB, Foundry,
+        embeddings and private Blob access with explicit opt-in; seed separately and restart after setup.</p>
+      <p>Local operator mappings are server-owned. Deployed access requires protected authenticated
+        ingress with an explicitly trusted reverse proxy; this page is not a login or token bypass.</p>
     </section>
-    <div id="workspace" hidden>
-      <section class="panel live-section" aria-labelledby="live-title">
-        <div class="section-title"><h2 id="live-title">Live service metrics</h2>
-          <label><input id="auto-refresh" type="checkbox"> Refresh every 10 seconds</label></div>
-        <p class="muted">Persisted synthetic development workload · not production telemetry.
-          Historical images below are evidence, not current measurements.</p>
-        <div id="metrics" class="metrics"></div>
-        <p id="observed" class="muted"></p>
-      </section>
-      <div class="columns">
-        <section class="panel investigation" aria-labelledby="investigate-title">
-          <h2 id="investigate-title">Investigate</h2>
-          <p class="muted">Tool activity shows concise outcomes, not private reasoning.</p>
-          <form id="investigation-form">
-            <label for="question">Question</label>
-            <textarea id="question" rows="3" maxlength="2000" required>Why are payments failing?</textarea>
-            <label for="incident">Incident</label>
-            <select id="incident"><option value="">Create a new incident</option></select>
-            <div class="form-row"><label><input id="use-memory" type="checkbox" checked>
-              Recall verified historical procedures</label><button type="submit">Investigate</button></div>
-          </form>
-          <div id="answer" aria-live="polite"></div>
-          <h3>Observable tool activity</h3><ol id="tools" class="timeline"></ol>
-          <h3>Recalled historical procedures</h3><div id="recalled"></div>
-          <h3>Historical evidence</h3><div id="evidence" class="evidence-grid"></div>
-        </section>
-        <aside class="panel" aria-labelledby="control-title">
-          <h2 id="control-title">Execution controls</h2>
-          <p id="mode-description"></p>
-          <div id="modes" class="button-group">
-            <button data-mode="guarded" type="button">Guarded</button>
-            <button data-mode="autonomous" type="button">Autonomous</button>
-            <button data-mode="paused" type="button">Paused</button>
-          </div>
-          <button id="emergency-stop" class="danger" type="button">Emergency stop · Pause</button>
-          <p class="muted">Administrator only. Emergency stop disables further actions; it does
-            not undo completed actions. Autonomous mode remains constrained by policy,
-            expiry, cooldown, action budgets, and fresh telemetry.</p>
-          <h3>Current policy and worker</h3><dl id="policy"></dl>
-          <details><summary>Set narrower policy limits (administrator)</summary>
-            <form id="policy-form">
-              <label for="policy-expiry">Policy expiry (UTC)</label>
-              <input id="policy-expiry" type="datetime-local" required>
-              <label for="policy-actions">Maximum actions (1–10)</label>
-              <input id="policy-actions" type="number" min="1" max="10" value="10" required>
-              <label for="policy-attempts">Maximum attempts (1–3)</label>
-              <input id="policy-attempts" type="number" min="1" max="3" value="3" required>
-              <label><input id="policy-rollback" type="checkbox">
-                Allow a separately authorized 100 → 50 rollback after a verified failed correction</label>
-              <button type="submit">Apply limits to current mode</button>
+    <div id="workspace">
+      <div class="safety-bar">
+        <p id="mode-description">Live control state unavailable</p>
+        <button id="emergency-stop" class="danger" type="button" disabled>Emergency stop · Pause</button>
+      </div>
+      <p class="muted safety-note">Pause prevents further authorized actions, not observation, and does not undo completed actions.
+        The server observer runs without a browser. Refreshing this page does not execute a worker tick.</p>
+      <div class="learning-layout">
+        <section class="task-area" aria-label="Monitoring and incident operations">
+          <section id="baseline-panel" class="panel" aria-labelledby="monitor-title">
+            <div class="section-title"><h2 id="monitor-title" tabindex="-1">Service health</h2>
+              <button id="refresh" type="button">Refresh snapshot</button></div>
+            <p class="health-legend"><span class="state good">Healthy</span> <span class="state warning">Degraded</span>
+              <span class="state bad">Failing / blocked</span> <span class="state unknown">Not observed / unavailable</span></p>
+            <div id="service-health" class="health-grid"><p>Current service observations unavailable.</p></div>
+            <p id="network-health" class="muted">Logical network observations unavailable.</p>
+            <p id="current-problems"></p>
+            <div class="snapshot-meta"><p id="observed" class="muted"></p>
+              <label class="poll-label"><input id="auto-refresh" type="checkbox" checked> Read every 10 seconds</label></div>
+            <details><summary>Live service metrics and sampled workload</summary><div id="metrics" class="metrics"></div>
+              <p class="muted">Synthetic persisted software—not production telemetry or independently deployed services.
+                Historical graphs below are not current measurements.</p></details>
+          </section>
+          <section id="agent-panel" class="panel" aria-labelledby="agent-title">
+            <h2 id="agent-title">Agent watch</h2>
+            <p id="agent-phase" class="agent-phase">Phase unavailable · no observer report received.</p>
+            <p id="agent-observation" class="muted"></p>
+            <details><summary>Scaled traffic, established role and authority boundary</summary>
+              <p id="traffic-summary" class="muted"></p>
+              <p id="agent-role">Role configuration unavailable in this snapshot.</p>
+              <p id="agent-role-source" class="muted"></p>
+              <p>This role is read-only. Business context and recalled cases cannot edit permissions or approve actions.</p>
+            </details>
+          </section>
+          <section id="chat-panel" class="panel" aria-labelledby="chat-title">
+            <h2 id="chat-title">Chat with the SRE agent</h2>
+            <p class="muted">Registered payments questions only. An explicit message runs a bounded investigation.
+              Model suggestions are not approvals; the background observer does not require this chat.</p>
+            <div id="question-chips" class="question-chips" aria-label="Supported SRE questions"></div>
+            <form id="investigation-form">
+              <label for="question">Message to the SRE agent</label>
+              <textarea id="question" rows="2" maxlength="2000" required>Why are payments failing?</textarea>
+              <div class="form-row"><button type="submit">Send to agent</button>
+                <details><summary>Case reference and memory recall</summary>
+                  <label for="incident">Case reference</label>
+                  <select id="incident"><option value="">Create a new incident</option></select>
+                  <label><input id="use-memory" type="checkbox" checked> Recall verified historical memory</label>
+                </details></div>
             </form>
+            <div id="conversation" class="conversation" role="log" aria-live="polite" aria-label="Bounded SRE conversation">
+              <p>No messages sent from this browser session.</p>
+            </div>
+            <details><summary>Latest investigation result and actual model usage</summary><div id="answer"></div></details>
+            <details><summary>Latest observable tool activity (not private reasoning)</summary><ol id="tools" class="timeline"></ol></details>
+            <details><summary>Latest recalled historical memory</summary><div id="recalled"></div></details>
+          </section>
+          <section id="cases-panel" class="panel" aria-labelledby="cases-title">
+            <div class="section-title"><h2 id="cases-title">Known problems &amp; current cases</h2>
+              <button id="refresh-incidents" type="button">Read current incidents</button></div>
+            <p class="muted">SEV labels and agent phase come from server observations, not selected walkthrough steps.
+              Cases are a bounded recent view, not a total history.</p>
+            <div id="known-cases"></div>
+            <p id="current-case-status" class="muted"></p>
+            <button id="open-escalations" class="secondary" type="button">Read escalation inbox</button>
+          </section>
+          <section id="proposal-panel" class="panel" aria-labelledby="proposal-title">
+            <div class="section-title"><h2 id="proposal-title">Approval &amp; verification</h2>
+              <button id="refresh-verification" type="button">Read worker verification</button></div>
+            <p class="muted">Exact approval binds digest, target version and expiry. Queued is not applied, healthy or learned.
+              Destructive plans and code diffs have no execution approval here.</p>
+            <p id="proposal-context" class="muted"></p><div id="proposals"></div>
+          </section>
+          <section id="pause-panel" class="panel" aria-labelledby="help-title">
+            <h2 id="help-title" tabindex="-1">Human help &amp; context</h2>
+            <p class="muted">Human escalation inbox from actual recent escalated incidents—not external notifications.
+              Queue purge, data reset and cluster/code changes remain nonexecutable.</p>
+            <div id="notifications"></div>
+            <details><summary>Add business context to a case</summary>
+              <p>A note such as “Black Friday traffic expected” informs diagnosis without expanding permissions,
+                replenishing budgets or replacing fresh proof.</p>
+              <form id="context-form">
+                <label for="context-incident">Case to annotate</label>
+                <select id="context-incident"><option value="">Choose a current incident</option></select>
+                <p id="context-revision" class="muted"></p>
+                <label for="context-note">Human business context (up to 1000 characters)</label>
+                <textarea id="context-note" rows="2" maxlength="1000" placeholder="Black Friday traffic expected" required></textarea>
+                <button type="submit">Save human context only</button>
+              </form><p id="context-current" class="muted"></p>
+            </details>
+          </section>
+          <details id="evidence-panel" class="panel">
+            <summary>Historical evidence from the latest chat investigation</summary>
+            <p>Retrieved text/images are historical references, not current measurements.</p>
+            <div id="evidence"><p>Send a supported agent question to inspect its retrieved evidence.</p></div>
           </details>
-          <div id="scenario-controls" hidden>
-            <h3>Development scenario</h3>
-            <label for="scenario">Scenario</label>
-            <select id="scenario">
-              <option value="pool_exhaustion">Connection pool exhaustion</option>
-              <option value="deployment_error">Contradictory deployment error</option>
-              <option value="healthy">Healthy</option>
-            </select>
-            <button id="inject" type="button">Apply development scenario</button>
-          </div>
+          <details id="memory-panel" class="panel">
+            <summary>Verified native memory inspection</summary>
+            <button id="load-memories" type="button">Read memories</button>
+            <p id="memory-count" class="muted">Not loaded. No claim about stored memory count.</p>
+            <p>This bounded authorized list spans retrieval-ready facts, episodes and procedures—not all native storage.
+              Pending, invalidated, superseded or mismatched records can be excluded. Complete processing is not human review.</p>
+            <div id="memories"></div>
+          </details>
+          <details id="topology-panel" class="panel">
+            <summary>Logical topology, nodes, pods, network and queue details</summary>
+            <p>Functional Python logical resources in one process—not independently deployed services, real Kubernetes
+              nodes, new ports or external API monitoring. Firewall rules affect the synthetic request pipeline.</p>
+            <div id="topology"></div>
+          </details>
+          <details id="sandbox-panel" class="panel">
+            <summary>Functional sandbox request and explicit bootstrap</summary>
+            <button id="sandbox-probe" type="button" disabled>Run read-only sandbox probe</button>
+            <p><a href="/sandbox/storefront" target="_blank" rel="noopener noreferrer">Open local storefront HTTP response (read-only)</a>.
+              This real local route exposes HTTP 200/500/503 from the Python pipeline. CLI probe keeps HTTP 200 with inner status.</p>
+            <div id="sandbox-result"><p>No explicit probe run in this browser session.</p></div>
+            <details id="sandbox-bootstrap"><summary>Initialize missing logical infrastructure only</summary>
+              <p>Explicit, development-only and idempotent. Preserves mode, data and spent budgets.
+                Adding missing infrastructure changes the service version; existing infrastructure is not reset.</p>
+              <label><input id="sandbox-consent" type="checkbox"> I consent to initializing missing synthetic infrastructure only.</label>
+              <button id="sandbox-init" type="button" disabled>Initialize missing logical infrastructure</button>
+            </details>
+          </details>
+          <details id="scenario-panel" class="panel">
+            <summary>Development failure injection</summary>
+            <p>Explicitly select Guarded before guided injection. No Azure resources are changed.</p>
+            <button id="prepare-guarded" type="button" disabled>Set Guarded mode (administrator)</button>
+            <div id="scenario-controls" hidden>
+              <label for="scenario">Synthetic scenario</label>
+              <select id="scenario">
+                <option value="pool_exhaustion">Connection pool exhaustion</option><option value="healthy">Healthy</option>
+                <option value="deployment_error">Deployment error</option><option value="black_friday">Black Friday surge</option>
+                <option value="node_pressure">Node pressure</option><option value="bad_rollout">Bad rollout</option>
+                <option value="checkout_bug">Checkout code defect</option><option value="firewall_block">Logical firewall block</option>
+              </select><button id="inject" type="button" disabled>Apply development scenario</button>
+            </div><p id="scenario-availability" class="muted"></p>
+          </details>
+          <details id="limits-panel" class="panel">
+            <summary>Current limits and advanced execution controls</summary>
+            <p>Agent invocation budgets and authorized-action policy limits are different. Changing mode or renewing
+              expiry does not reset spent counters. Observation is separate from remediation authority.</p>
+            <dl id="limits"></dl>
+            <button id="enable-autonomous" type="button" disabled>Enable bounded Autonomous (administrator)</button>
+            <details><summary>Raw policy and mode controls</summary>
+              <div id="modes" class="button-group"><button data-mode="guarded" type="button">Guarded</button>
+                <button data-mode="autonomous" type="button">Autonomous</button><button data-mode="paused" type="button">Paused</button></div>
+              <dl id="policy"></dl>
+              <form id="policy-form">
+                <label for="policy-expiry">Policy expiry (UTC)</label><input id="policy-expiry" type="datetime-local" required>
+                <label for="policy-actions">Maximum actions (1–10)</label><input id="policy-actions" type="number" min="1" max="10" value="10" required>
+                <label for="policy-attempts">Maximum attempts (1–3)</label><input id="policy-attempts" type="number" min="1" max="3" value="3" required>
+                <label for="policy-cooldown">Cooldown seconds (30–3600)</label><input id="policy-cooldown" type="number" min="30" max="3600" value="30" required>
+                <label><input id="policy-rollback" type="checkbox"> Allow separately authorized rollback after verified failed correction</label>
+                <button type="submit">Apply limits to current mode</button>
+              </form>
+            </details>
+          </details>
+          <details class="panel"><summary>Durable worker, elevation and action history</summary>
+            <p>Historical events are not walkthrough progress.</p><ol id="history" class="timeline"></ol>
+          </details>
+        </section>
+        <aside id="guide" class="panel guide" aria-labelledby="task-title">
+          <section id="entry" aria-labelledby="entry-title">
+            <p class="eyebrow">RIGHT TOOLBAR · OPTIONAL WALKTHROUGH</p>
+            <h2 id="entry-title">Choose a guide path</h2>
+            <p>Monitoring and agent chat remain available. Path selection changes instructions, never permissions or mode.</p>
+            <div class="path-choices">
+              <button id="choose-web" type="button">Web controls</button>
+              <button id="choose-cli" type="button" class="secondary">CLI companion</button>
+            </div>
+            <button id="change-path" class="secondary" type="button">Clear guide path</button>
+          </section>
+          <nav id="step-nav" aria-label="Walkthrough steps"></nav>
+          <p id="step-number" class="eyebrow"></p><h2 id="task-title" tabindex="-1"></h2>
+          <p id="task-intro"></p><p id="step-observation" class="observation" role="status"></p>
+          <h3>Your action</h3><p id="guide-action"></p>
+          <button id="guide-open-control" type="button" class="secondary">Open the related app control</button>
+          <section id="cli-task" hidden aria-labelledby="cli-title">
+            <h3 id="cli-title">Terminal example</h3>
+            <p>Examples are not automatically executed. Inspect versions and copy exact IDs/digests yourself.
+              Terminal operations are not attributed to browser walkthrough completion.</p><pre id="cli-command"></pre>
+            <button id="cli-refresh" type="button">Read latest server snapshot</button>
+            <details><summary>Connection, operator and runtime chat</summary>
+              <p><code>incident-memory --base-url http://127.0.0.1:8000 --operator engineer-a status</code></p>
+              <p>Global options precede commands. Local loopback only; engineer-b cannot change mode.
+                Start <code>incident-memory serve</code> only if no server is running.</p>
+              <p id="runtime-chat-guide">Runtime chat guidance awaiting its confirmed CLI contract.</p>
+            </details>
+          </section>
+          <h3>Expected observation</h3><p id="guide-expected"></p>
+          <details><summary>SDK, source trace and memory meaning</summary>
+            <ul id="guide-code" class="code-links"></ul><p class="muted">Repository source links may differ from unpublished local changes.</p>
+            <h3>SDK and storage</h3><p id="guide-sdk"></p><p id="guide-storage"></p>
+            <h3>Memory meaning</h3><p id="guide-memory"></p>
+          </details>
+          <details><summary>Logical workload → real Azure → memory map</summary>
+            <div class="memory-map">
+              <section><h4>Logical software</h4><p>Python services/network/firewall/queue objects run in one process.
+                Real Azure SDKs handle persisted observations, evidence/reasoning and native memory. No real cluster is created.</p></section>
+              <section><h4>ME1 evidence space</h4><p>Text + query + private images → ME1 vectors → Cosmos retrieval.
+                The reasoning model compares historical hits with current diagnostics.</p></section>
+              <section><h4>Separate native text memory</h4><ol><li>Persisted applied-and-healthy resolution</li>
+                <li>Native turn → process_now + summaries</li><li>Facts + episode/procedure references</li>
+                <li>Scope/hash/vector readback → complete receipt</li><li>Future recall + fresh diagnostic proof</li></ol>
+                <p>Pending/retry ≠ complete ≠ human reviewed. Invalidated records are excluded. Memory never grants authority.</p></section>
+            </div>
+          </details>
+          <details><summary>Optional Copilot guidance and agent bridge</summary>
+            <p id="copilot-bridge-guide">Code-reading guidance is separate from the runtime SRE agent. Optional bridge guidance awaits its confirmed contract.</p>
+            <pre id="copilot-prompt"></pre>
+          </details>
+          <div class="step-footer"><button id="previous-step" type="button" class="secondary">Previous</button>
+            <button id="next-step" type="button">View next</button></div>
         </aside>
       </div>
-      <section class="panel" aria-labelledby="proposals-title">
-        <h2 id="proposals-title">Exact remediation proposals</h2>
-        <p class="muted">Approval binds the displayed immutable digest, target version and expiry.
-          A changed target requires a new proposal. No blanket approval or model-granted elevation.</p>
-        <div id="proposals" class="proposal-grid"></div>
-      </section>
-      <section class="panel" aria-labelledby="memory-title">
-        <div class="section-title"><h2 id="memory-title">Procedural memory</h2>
-          <button id="load-memories" type="button">Refresh memories</button></div>
-        <p class="muted">Verified outcomes retain provenance, review state and validity.
-          Recalled history must never replace current telemetry or authorization.</p>
-        <div id="memories" class="proposal-grid"></div>
-      </section>
-      <section class="panel" aria-labelledby="history-title">
-        <h2 id="history-title">Durable worker, elevation and action history</h2>
-        <p class="muted">The monitor runs in this server process without a browser. History is
-          persisted; refreshing this view does not execute a worker tick.</p>
-        <ol id="history" class="timeline"></ol>
-      </section>
     </div>
   </main>
   <footer>Incident Memory · Explicit access, bounded actions, verifiable outcomes</footer>

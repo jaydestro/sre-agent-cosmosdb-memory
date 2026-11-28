@@ -227,7 +227,7 @@ class Governance:
         self, incident_id, proposed_value, principal, evidence=None, *, operation="pool_adjust"
     ):
         authorize(principal, "operator", self.settings.scope_id)
-        if principal.kind not in {"human", "service"}:
+        if principal.kind not in {"human", "service", "agent"}:
             raise Forbidden("Unsupported principal")
         if principal.kind == "service" and (
             principal.subject != "payments-monitor" or principal.roles != frozenset({"operator"})
@@ -276,8 +276,8 @@ class Governance:
                     self.settings.agent_timeout_seconds,
                 ):
                     raise Invalid("Current diagnostic proof is incomplete, stale, or contradictory")
-        if principal.kind == "service" and diagnostic_proof is None:
-            raise Invalid("Monitoring proposals require complete current diagnostic proof")
+        if principal.kind in {"service", "agent"} and diagnostic_proof is None:
+            raise Invalid("Non-human proposals require complete current diagnostic proof")
         incident = self.repo.read(incident_id)
         if incident:
             self._scope(incident)

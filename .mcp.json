@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "incidentMemory": {
+      "type": "stdio",
+      "command": "uv",
+      "args": ["run", "--no-sync", "--extra", "copilot", "python", "-m", "app.copilot"],
+      "tools": ["status", "incidents", "memories", "sandbox_probe", "investigate"]
+    }
+  }
+}

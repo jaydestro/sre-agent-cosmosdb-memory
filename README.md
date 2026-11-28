@@ -1,13 +1,17 @@
 # IncidentMemory
 
-IncidentMemory is an educational incident-investigation application built with
+IncidentMemory is an educational SRE agent application built with
 Azure Cosmos DB, Microsoft Embedding 1, and Microsoft Agent Framework native
-memory. It demonstrates how to retrieve historical text and images, investigate
-fresh telemetry, approve a narrowly scoped correction, and recall verified
-outcomes during a later incident.
+memory. It continuously observes a functional synthetic storefront, records
+outages, investigates fresh telemetry against historical text and images, and
+recalls verified outcomes during later incidents. A monitoring dashboard,
+on-screen agent chat, CLI, and optional Copilot bridge expose the same application.
 
 **This is not a production controller.** The payments service and its failures
-are simulated state in Cosmos DB. Database operations, private Blob evidence,
+run through a bounded, single-process Python request pipeline with logical
+frontend, gateway, checkout, payments, inventory, database, queue, pods, nodes,
+network and firewall components. These are not separately deployed services or
+a real Kubernetes cluster. Database operations, private Blob evidence,
 embedding inference, and agent memory use real Azure services when configured.
 There is no emulator-backed or offline agent mode; offline tests use doubles.
 
@@ -105,6 +109,82 @@ explicit alternative, not an automatic fallback when Entra access fails.
 Follow the [simulation walkthrough](docs/demo.md) for the first human-approved
 pool correction, verified memory, bounded autonomous recurrence, deployment-error
 escalation, and safe pause/reset.
+
+### Explore monitoring and agent memory
+
+The Web console keeps service health, agent activity, current cases and chat
+available while the right-hand walkthrough explains each step and its source
+code. Choose Web controls or the CLI companion; choosing a path does not change
+permissions or execute commands.
+
+With the application running and the development settings above enabled:
+
+```text
+incident-memory status
+incident-memory sandbox init --consent
+incident-memory sandbox probe
+incident-memory incidents
+incident-memory chat
+```
+
+Bootstrap adds missing logical infrastructure without resetting workload state,
+history or policy budgets. The probe executes the Python workload without
+remediation. `GET /sandbox/storefront` exposes its actual HTTP 200, 500 or 503
+response separately from the monitoring console.
+
+Use the walkthrough to inject pool exhaustion, Black Friday demand, node
+pressure, a bad rollout, a checkout code bug or a firewall block. The observer
+continues while remediation is paused or its policy is expired or spent. It
+deduplicates cases and gives each newly detected case one bounded automatic
+triage attempt. Hypothetical daily traffic is scaled from a bounded sample, not
+a load benchmark or millions of generated customer records.
+
+In guarded mode, a human must approve an exact supported proposal. Autonomous
+execution additionally requires the current policy, fresh diagnostics, scope,
+expiry, concurrency and remaining budgets. Only the bounded payment-pool change
+is executable. Unsupported infrastructure operations and checkout patch diffs
+remain review-only; destructive operations are not implemented. A human can add
+business context to an escalated case without changing its authorization.
+
+For optional VS Code Copilot Chat access, install the extra:
+
+```text
+uv sync --extra dev --extra copilot
+```
+
+The workspace [`.mcp.json`](.mcp.json) launches the local stdio bridge. Review the
+server and tools in your client; configuration is not permission to run them.
+Its five tools are `status`, `incidents`, `memories`, `sandbox_probe` and
+`investigate`. They use a fixed agent identity without human approval or admin
+privileges. The bridge has no policy, reset, context-write, code-execution or
+approval tools, and does not expose Azure MCP at runtime.
+
+### Data, tools and safety
+
+| Store | Partitioning | Purpose |
+| --- | --- | --- |
+| Operational documents | `/scope_id` | Service state, observations, cases, approvals, outbox and audit |
+| Historical evidence | `/scope_id` | Text and private images with 1536-dimensional Microsoft Embedding 1 vectors |
+| Native agent memory | `/user_id`, `/thread_id` hierarchical keys | Turns, summaries, facts, episodes and procedures in a separate Foundry text-embedding space |
+
+Microsoft Embedding 1 creates representations; Cosmos DB vector search retrieves
+similar evidence; the reasoning agent compares it with current telemetry.
+Historical graphs and human notes are not fresh measurements or authority.
+Memory is useful knowledge, never a permission store or model-weight retraining.
+Only an applied correction with independently verified recovery can become a
+trusted learned resolution; merely observing a recovered service is different.
+
+The [agent](app/agent.py) establishes its scoped SRE role and accepts registered
+diagnostic questions, not arbitrary prompts. Its [tools](app/tools.py) read
+health, configuration, backend metrics, logs, deployment history, topology and
+historical evidence for the fixed service scope. Model/tool calls, output and
+elapsed time are bounded. [Deterministic governance](app/remediation.py), not a
+model or recalled procedure, authorizes and verifies changes.
+
+See [architecture](docs/architecture.md) for SDK interfaces, vector policies,
+provenance and the memory data flow, and [security](docs/security.md) for the
+identity and prompt boundaries. These controls are educational examples, not a
+claim of production certification or a universal prompt-injection defense.
 
 ## Validate changes
 
