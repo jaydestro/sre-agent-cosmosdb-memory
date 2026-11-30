@@ -1,8 +1,14 @@
 # Simulation walkthrough
 
+This is an educational sample only: no production targets or real infrastructure
+remediation. All monitored storefront, Kubernetes, services, database, queue,
+network, and firewall infrastructure is simulated. Real Azure services support
+the app, AI, embeddings, memory, private evidence, and optional demo hosting.
+
 Run this with your own configured Azure development resources. It investigates a
 simulated payments workload backed by real Cosmos state, historical synthetic
-evidence, model calls, and native memory. No production payments service is changed.
+evidence, model calls, and native memory. Hosting the demo does not change its
+simulated monitoring and remediation targets.
 
 The Web application is a permanent SRE monitoring and chat console. Its optional
 right-side walkthrough explains Web, CLI, and Copilot paths without replacing

@@ -1,9 +1,14 @@
 # Azure setup
 
+This is an educational sample only: no production targets or real infrastructure
+remediation. All monitored storefront, Kubernetes, services, database, queue,
+network, and firewall infrastructure is simulated. Real Azure services support
+the app, AI, embeddings, memory, private evidence, and optional demo hosting.
+
 Use your own dedicated development resource group and identities. The application
 connects to prepared data resources; it does not create infrastructure at startup.
-The payments workload is simulated, but persistence, Blob access, embedding
-inference, and native-memory processing make real service calls.
+Application persistence, Blob access, inference, and native-memory processing
+make real service calls, not real infrastructure remediation calls.
 
 ## Resource checklist
 
@@ -307,6 +312,11 @@ Open <http://127.0.0.1:8000>. Inspect setup/status before using
 alive; it does not establish database, inference, private-image, or memory access.
 
 ## Hosted identity and optional CI
+
+Azure hosting means hosting this educational demo, not operating production
+infrastructure. `APP_ENV` and non-development settings choose demo authentication
+and deployment behavior only; they never enable production monitoring or
+remediation or remove the fail-closed synthetic-identity restrictions.
 
 For Azure hosting, configure the managed identity's scoped data access and use a
 protected authenticated ingress. Do not expose development identity headers

@@ -7,12 +7,14 @@ outages, investigates fresh telemetry against historical text and images, and
 recalls verified outcomes during later incidents. A monitoring dashboard,
 on-screen agent chat, CLI, and optional Copilot bridge expose the same application.
 
-**This is not a production controller.** The payments service and its failures
+**Educational sample only: no production targets or real infrastructure
+remediation.** All monitored infrastructure is simulated. The payments service and its failures
 run through a bounded, single-process Python request pipeline with logical
 frontend, gateway, checkout, payments, inventory, database, queue, pods, nodes,
 network and firewall components. These are not separately deployed services or
-a real Kubernetes cluster. Database operations, private Blob evidence,
-embedding inference, and agent memory use real Azure services when configured.
+a real Kubernetes cluster. Application persistence, AI, embeddings, private Blob
+evidence, and agent memory use real Azure services when configured; Azure may
+also host the educational demo itself, never a production monitoring controller.
 There is no emulator-backed or offline agent mode; offline tests use doubles.
 
 ## What you will learn
@@ -103,7 +105,9 @@ one worker: the monitor runs in the application process, not in the browser.
    `incident-memory`.
 
 Local development uses Azure CLI credentials through `DefaultAzureCredential`;
-Azure hosting uses a configured managed identity. Cosmos account-key mode is an
+Azure hosting of the educational demo uses a configured managed identity.
+`APP_ENV` and non-development settings select demo authentication/deployment
+behavior, never production monitoring or remediation. Cosmos account-key mode is an
 explicit alternative, not an automatic fallback when Entra access fails.
 
 Follow the [simulation walkthrough](docs/demo.md) for the first human-approved
@@ -183,8 +187,8 @@ model or recalled procedure, authorizes and verifies changes.
 
 See [architecture](docs/architecture.md) for SDK interfaces, vector policies,
 provenance and the memory data flow, and [security](docs/security.md) for the
-identity and prompt boundaries. These controls are educational examples, not a
-claim of production certification or a universal prompt-injection defense.
+identity and prompt boundaries. These controls are educational examples for the
+simulation only, not a production-target option or a universal prompt-injection defense.
 
 ## Validate changes
 

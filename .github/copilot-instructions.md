@@ -1,7 +1,11 @@
 # Public contributor standards
 
-- Keep this an educational simulated payments workload, not a production
-  controller. Do not represent simulated telemetry as production measurements.
+- Keep this an educational sample only: no production-target option or real
+  infrastructure remediation. All monitored storefront, Kubernetes, service,
+  database, queue, network, and firewall infrastructure must stay simulated.
+  Real Azure services support the app, AI, embeddings, memory, private evidence,
+  and optional hosting of the demo itself. Do not represent simulated telemetry
+  as production measurements.
 - Ground SDK changes in the declared package versions and official release
   interfaces. Keep endpoint, schema, partition, vector, and credential contracts
   explicit; reject incompatible stores rather than migrating them at startup.
@@ -14,7 +18,9 @@
   targets, expiry, and idempotent outbox operations.
 - Keep local synthetic identities loopback-only. Hosted operation requires
   authenticated ingress and server-owned membership checks; never trust arbitrary
-  caller identity headers.
+  caller identity headers. Hosting means hosting the educational demo.
+  `APP_ENV` and non-development settings select demo authentication/deployment
+  behavior, never production monitoring/remediation; preserve their fail-closed checks.
 - Keep Azure access off by default. Runtime startup must not provision resources,
   seed state, assign roles, fetch keys, or silently broaden authentication.
 - Keep Blob evidence private. Never commit or print secrets, SAS, bearer tokens,
