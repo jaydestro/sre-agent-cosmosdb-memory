@@ -1,7 +1,10 @@
 # Security and AI guardrails
 
-This educational application is not a hardened production controller. Its narrow
-simulation is intended to make authority boundaries visible and inspectable.
+This is an educational sample only: no production targets or real infrastructure
+remediation. All monitored storefront, Kubernetes, services, database, queue,
+network, and firewall infrastructure is simulated. Real Azure services support
+the app, AI, embeddings, memory, private evidence, and optional demo hosting.
+The simulation makes authority boundaries visible and inspectable.
 
 ## Model suggestions are not permissions
 
@@ -53,6 +56,11 @@ Local mode trusts `X-Demo-Operator` only when configured for development and
 loopback host/client addresses. The default synthetic `engineer-a` identity is an
 administrator; `engineer-b` is an operator. These labels are fixture identities,
 not Azure user accounts. Do not expose this mode on a public interface.
+
+Hosted mode means hosting this educational demo, not operating production
+infrastructure. `APP_ENV` is an authentication/deployment environment setting;
+non-development values never enable production monitoring or remediation.
+Its fail-closed synthetic-identity restrictions remain required.
 
 Hosted mode requires a protected Entra-authenticated ingress that strips
 caller-supplied identity headers and prevents bypassing authentication.

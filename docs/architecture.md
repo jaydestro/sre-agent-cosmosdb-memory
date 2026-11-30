@@ -1,8 +1,14 @@
 # Architecture
 
-IncidentMemory investigates a fixed simulated payments service. A model can
+IncidentMemory is an educational sample only: no production targets or real
+infrastructure remediation. All monitored storefront, Kubernetes, services,
+database, queue, network, and firewall infrastructure is simulated. Real Azure
+services support the app, AI, embeddings, memory, private evidence, and optional
+hosting of the educational demo itself.
+
+The investigator targets a fixed simulated payments service. A model can
 recommend a correction, but only deterministic application code can authorize
-and apply it. Azure management-plane actions are not agent tools.
+and apply it to simulated state. Azure management-plane actions are not agent tools.
 
 ```mermaid
 flowchart LR
@@ -250,8 +256,8 @@ work; memory extraction failures remain observable and retry within bounds.
 The console and `GET /api/status` expose service metrics, control state,
 incidents, proposals, audit history, and worker health. This is the application's
 alert/incident visibility; no Azure Monitor action group, email, pager, or
-production telemetry collector is implemented. External alerts and a production
-audit sink would require separate integration.
+production telemetry collector is implemented. There is no external alert
+delivery or external audit sink; this remains a simulated-workload educational sample.
 
 Manual investigations that cannot meet the bounded correction rules persist an
 `escalated` incident with `escalation.status=requires_human_review`, the rule-blocked
